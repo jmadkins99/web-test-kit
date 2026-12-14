@@ -187,8 +187,9 @@ other_run_holds_lock() {
         && read_lock_info && pid_alive "$INFO_PID"
 }
 
-# A refused run (bad TEST_CASES, a filter that matches nothing, or no case matched) still replaces the output
-# folder, with a summary saying why nothing ran, so a reader of .last-run/
+# A refused run (bad TEST_CASES, a filter that matches nothing, or no case matched) replaces the output
+# folder (unless KIT_NOMATCH_LOCK_CHECK=1 and another run holds the lock, when the
+# caller exits without touching it), with a summary saying why nothing ran, so a reader of .last-run/
 # never mistakes the previous run's results for this one's. It runs only after
 # the TEST_OUT_DIR guard above, which decides whether the folder may be deleted.
 refuse_run() {

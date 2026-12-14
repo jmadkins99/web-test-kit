@@ -74,7 +74,7 @@ Each is off unless the config turns it on.
 | Setting | Default | Meaning |
 |---|---|---|
 | `KIT_SERIAL` | `0` | `1`: a case with `// @serial: <reason>` among its first five lines runs alone, one at a time, after the parallel batch. The serial cases share one Chrome, started for them after the batch and not used by any parallel case. The output marks it `(serial)`. |
-| `KIT_FAILED_CASES_LINE` | `0` | `1`: when the run fails, its last line is `FAIL  cases: a.js b.js`, naming each case that failed twice, or `FAIL  cases: (guardrail check failed)` when only a guardrail failed. |
+| `KIT_FAILED_CASES_LINE` | `0` | `1`: when a run that reaches its summary fails (not a refused run), its last line is `FAIL  cases: a.js b.js`, naming each case that failed twice, or `FAIL  cases: (guardrail check failed)` when only a guardrail failed. |
 | `KIT_HOLD_LOCK` | `0` | `1`: a run with `TEST_HOLD_LOCK=1` only takes the machine-wide lock, writes a line to the file `TEST_HOLD_LOCK_READY`, and keeps the lock until its parent process exits or kills it. It runs no case and leaves the last-run folder alone. A parent script uses it to hold the lock while it does other work. |
 | `KIT_LOCK_HELD` | `0` | `1`: a run with `TEST_LOCK_HELD=1` neither takes nor waits for the lock, because its parent already holds it (through `KIT_HOLD_LOCK`). |
 | `KIT_SERIAL_GATE` | `0` | `1`: after the parallel batch, serial cases (and the retries after them) wait until the file named by `TEST_SERIAL_GATE` exists, so the parent's other work finishes first. The run stops if its parent process is gone. Only matters with `KIT_SERIAL=1`. |
