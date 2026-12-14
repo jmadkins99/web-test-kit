@@ -65,6 +65,20 @@ runner sources from the tests folder. Every setting is optional.
 | `KIT_PRECOMPILE_SCRIPT` | unset | A script, run once per run as `node <script> <dir>` before the cases start. The cases get the folder in `TEST_COMPILED_DIR`. A failed run of it is reported and the cases run without. `TEST_PRECOMPILE=0` skips it. |
 | `KIT_GUARDRAILS` | none | A bash array of commands, each run with `bash -c` from the tests folder before a full run (not a filtered run, a shard or a `TEST_CASES` run). One that fails fails the run. |
 
+### Optional runner features
+
+Each is off unless the config turns it on.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `KIT_SERIAL` | `0` | `1`: a case with `// @serial: <reason>` among its first five lines runs alone, one at a time on a Chrome of its own, after the parallel batch. The output marks it `(serial)`. |
+| `KIT_FAILED_CASES_LINE` | `0` | `1`: when the run fails, its last line is `FAIL  cases: a.js b.js`, naming each case that failed twice. |
+| `KIT_HOLD_LOCK` | `0` | `1`: a run with `TEST_HOLD_LOCK=1` only takes the machine-wide lock, writes a line to the file `TEST_HOLD_LOCK_READY`, and keeps the lock until its parent process exits or kills it. It runs no case and leaves the last-run folder alone. A parent script uses it to hold the lock while it does other work. |
+| `KIT_LOCK_HELD` | `0` | `1`: a run with `TEST_LOCK_HELD=1` neither takes nor waits for the lock, because its parent already holds it (through `KIT_HOLD_LOCK`). |
+| `KIT_SERIAL_GATE` | `0` | `1`: after the parallel batch, serial cases (and the retries after them) wait until the file named by `TEST_SERIAL_GATE` exists, so the parent's other work finishes first. The run stops if its parent process is gone. Only matters with `KIT_SERIAL=1`. |
+| `KIT_FLAKY_MARKER` | unset | A line prefix, such as `FLAKY-MARKER:`. A case that passes but prints a line starting with it is reported FLAKY (exit stays 0), for a helper that had to retry and would otherwise hide the flake. |
+| `KIT_NOMATCH_LOCK_CHECK` | `0` | `1`: a run whose filter matches no case looks at the lock before it rewrites the last-run folder, and leaves the folder alone while another live run holds the lock (that run is about to read its summary). A parent's own hold (`KIT_LOCK_HELD` with `TEST_LOCK_HELD=1`) does not count. |
+
 ```bash
 #!/usr/bin/env bash
 # shellcheck disable=SC2034 # the runner reads these after sourcing this file
@@ -161,7 +175,8 @@ folder: pass, fail and flaky cases, several filters, `TEST_CASES`, shards, the
 settings checks, dependency install, the whole lock convention (waiting,
 reporting the holder, stale takeover, racing runs, release on SIGTERM), one
 Chrome per slot with separate storage per case, a crashed Chrome being
-replaced, and a made-up app folder with a config file. It needs Chrome and
+replaced, a made-up app folder with a config file, and each optional runner
+feature on and off. It needs Chrome and
 `puppeteer-core` (`npm install` first). It never touches the real lock or the
 real `.last-run/`. CI runs it on every push.
 
