@@ -9,8 +9,8 @@
 #      and css) differs from the merge base with
 #      origin/main (committed or not, untracked included) and N is not greater
 #      than N on origin/main. A change to index.html alone needs no bump.
-# Check 2 is skipped, with a note, on branch main, where origin/main can't be
-# found, while origin/main has no index.html yet and where there is no merge
+# Check 2 is skipped on branch main (silently) and, with a note, where
+# origin/main can't be found, while origin/main has no index.html yet and where there is no merge
 # base with origin/main (a shallow clone). A CI checkout needs fetch-depth: 0
 # for origin/main to be there.
 # Usage, from the app's tests folder: bash node_modules/web-test-kit/cache-bust.sh [repo root]
