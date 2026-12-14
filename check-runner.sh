@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Runner self-test: runs run.sh as a whole process against the made-up cases in
 # selftest-cases/ (through TEST_CASES_DIR) and checks exit codes, the printed
-# summary and the files in the last-run folder. Runs in CI's guardrails job
-# next to the other check-*.sh scripts, and by hand: `bash check-runner.sh`.
+# summary and the files in the last-run folder. Run it with `bash check-runner.sh`
+# (or `npm test`); CI runs it on every push.
 #
 # It never touches the real tests/.last-run/: TEST_OUT_DIR points the runner at
 # a temp folder, and TEST_LOCK_FILE points the machine-wide lock into the same
@@ -407,7 +407,7 @@ rm -rf "$LOCK"
 
 # ── one Chrome per slot ──────────────────────────────────────────────────────
 # Real Chrome cases (selftest-chrome-cases/), so this part needs puppeteer-core
-# (installed at the top of this file) and a Chrome; CI's guardrails job has both. One slot
+# (installed at the top of this file) and a Chrome. One slot
 # (TEST_JOBS=1) puts every case on the same Chrome, in order:
 #   01 and 02: same origin, same Chrome, must not see each other's storage
 #   03: crashes the slot's Chrome on its first attempt, passes on the retry,

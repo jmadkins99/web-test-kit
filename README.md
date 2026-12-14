@@ -20,7 +20,7 @@ and bump the pin in the app.
 |---|---|
 | `run.sh` | The runner: runs the case files in parallel on one Chrome per job slot, retries failures once, writes `.last-run/`, takes the machine-wide lock. |
 | `lib/slot-chrome.js` | A slot's long-lived Chrome, started by the runner. |
-| `lib/chrome.js` | `findChrome()` and `launchChrome(userDataDir, timeZone)`, the one way every test Chrome is started. |
+| `lib/chrome.js` | `findChrome()` and `launchChrome(userDataDir, timeZone)`, the launcher the runner's slot Chromes use and that an app's cases can share. |
 | `check-runner.sh` | The runner self-test, with `selftest-cases/` and `selftest-chrome-cases/`. CI runs it on every push. |
 
 ## Using the runner in an app
@@ -31,7 +31,10 @@ folder. The app keeps a thin `tests/run.sh`, so `bash tests/run.sh` works:
 ```bash
 #!/usr/bin/env bash
 cd "$(dirname "$0")" || exit 1
-[ -f node_modules/web-test-kit/run.sh ] || npm install --silent --no-audit --no-fund || exit 1
+# Reinstall when the installed kit's version is not the pinned tag's.
+pin="$(sed -n 's/.*"web-test-kit": *"[^#]*#v\([^"]*\)".*/\1/p' package.json)"
+have="$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' node_modules/web-test-kit/package.json 2>/dev/null | head -n1)"
+[ "$have" = "$pin" ] || npm install --silent --no-audit --no-fund || exit 1
 exec bash node_modules/web-test-kit/run.sh "$@"
 ```
 
@@ -97,8 +100,8 @@ waits for it.
   noclobber redirect (`set -C`), which creates it with `O_CREAT|O_EXCL`, so
   two runs can never both win and the winner's `info` is written in the same
   step. A bare `mkdir` is not enough: the uutils coreutils on Ubuntu 26.04
-  exit 0 when another process made the folder a moment earlier. The other
-  claims below use the runner's `claim_dir`: `mkdir <dir>`, then create
+  exit 0 when another process made the folder a moment earlier. The takeover
+  claims below use the runner's `claim_dir` instead: `mkdir <dir>`, then create
   `<dir>/.made` the same way. The per-case claims use it too.
 - **Held:** the run prints once which repo and pid hold it and since when,
   then polls every `TEST_LOCK_POLL` seconds (default 2).
@@ -110,8 +113,8 @@ waits for it.
   of date view only leaves its claim folder in a newer lock (it never removes
   it, since by then that folder may be another run's claim). With the claim
   made, it re-reads `info`, and only if it still says `P` and `S` and `P` is
-  still gone does it retire the lock, then go round the normal `claim_dir`
-  again. For an unreadable `info` the run first makes `<lock>/watch-<its pid>`
+  still gone does it retire the lock, then go round the normal take-the-lock
+  loop again. For an unreadable `info` the run first makes `<lock>/watch-<its pid>`
   and waits the 5 seconds; that folder still being there when it claims proves
   it is the same lock, not a new one about to write its `info`.
 - **Retiring:** `mv -T <lock> <lock>.gone.<pid>.<random>`, one atomic rename,
@@ -132,12 +135,13 @@ waits for it.
   next one.
 - **Release:** the `EXIT` trap retires the directory if `info` still names this
   pid, on a normal end, a failure, Ctrl+C or kill. It also stops cases still in
-  flight, and an interrupted run first publishes the logs it has and a summary
-  marked `INTERRUPTED` into the last-run folder.
+  flight, and a run interrupted after it has set up the last-run folder first
+  publishes the logs it has and a summary marked `INTERRUPTED` into it.
 
-The pid is bash's own `$$`, which in Git Bash is the MSYS pid, not the Windows
-one. Every runner is a Git Bash process, so they all see the same pids and
-`kill -0` works across them. A crash can leave a pid that an unrelated process
+The pid is bash's own `$$`; in Git Bash on Windows that is the MSYS pid, not
+the Windows one. Every runner on a machine is the same kind of bash process
+(Git Bash on Windows, bash on Linux, as in CI), so they all see the same pids
+and `kill -0` works across them. A crash can leave a pid that an unrelated process
 later reuses. Delete the directory by hand only if a run waits on a holder
 that is not a test run.
 
@@ -163,5 +167,8 @@ real `.last-run/`. CI runs it on every push.
 
 ## Releasing
 
-Change the kit on a branch, merge it, tag a release (`git tag v0.2.0`, push the
-tag) and bump the `#v...` pin in each app that wants it.
+Change the kit on a branch, merge it, set `version` in the kit's
+`package.json` to the new number (it must equal the tag without the `v`: the
+apps' `tests/run.sh` reinstalls the kit when the installed version differs from
+the pinned tag), tag a release (`git tag v0.2.0`, push the tag) and bump the
+`#v...` pin in each app that wants it.

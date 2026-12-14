@@ -6,11 +6,10 @@
 # non-zero on any failure. The app's own settings are in
 # tests/test-kit.config.sh (see the kit's README).
 #
-# Cases run CONCURRENTLY. That is safe by construction, not by luck, and the
-# suite was built for it long before it was switched on:
+# Cases run CONCURRENTLY. That is safe by construction:
 #
-#   - Each case starts its own HTTP server on an OS-assigned free port
-#     (the app's server helper passes port 0), so no two cases can contend for one.
+#   - Each case is expected to start its own HTTP server on an OS-assigned free
+#     port (port 0), so no two cases contend for one.
 #   - Each job slot has one Chrome for the whole run (a Chrome exit costs
 #     seconds on Windows; a fresh browser context costs milliseconds), and each
 #     case works in a context of its own, which has its own localStorage. The
@@ -21,10 +20,10 @@
 #   - No case writes to disk, and none depends on another having run first;
 #     every case seeds its own state and tears down in a finally block.
 #
-# Concurrency is capped rather than unbounded: each slot costs a Chrome
-# (~200 MB) plus a node process per case, so every case at once would thrash.
-# Override the app's default with TEST_JOBS=n. TEST_JOBS=1 restores the old strictly-sequential behaviour,
-# which is worth reaching for when a failure looks timing-dependent.
+# Concurrency is capped rather than unbounded: each slot costs a Chrome plus a
+# node process per case, so every case at once would thrash. Override the app's
+# default with TEST_JOBS=n. TEST_JOBS=1 runs strictly one at a time, which is
+# worth reaching for when a failure looks timing-dependent.
 
 set -u
 KIT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -93,9 +92,8 @@ fi
 CASE_TIMEOUT="${TEST_CASE_TIMEOUT:-120}"
 
 # TEST_SHARD=i/n runs every n-th case starting at the i-th (1-based), so n
-# machines can split the suite between them -- CI's matrix does this. Taken
-# round-robin rather than in contiguous blocks because the cases are
-# numbered by age, and a block of neighbours is a block of similar cost.
+# machines can split the suite between them. Taken round-robin rather than in
+# contiguous blocks because neighbouring cases tend to cost about the same.
 SHARD="${TEST_SHARD-}"
 if [ -n "${TEST_SHARD+x}" ]; then
     SHARD_I="${SHARD%/*}"; SHARD_N="${SHARD#*/}"
@@ -200,8 +198,7 @@ fi
 
 # Guardrails: the app's own commands (KIT_GUARDRAILS), each run with bash -c
 # from the app's tests folder. They run on a full run, not on a filtered run,
-# and not on a CI shard (CI has a job of its own for them, so four shards would
-# not repeat them).
+# a shard or a TEST_CASES run.
 CACHE_FAIL=0
 if [ "${#KIT_GUARDRAILS[@]}" -gt 0 ] && [ -z "$PATTERN" ] && [ -z "$ONLY_SET" ] && [ -z "$SHARD" ] && [ -z "${TEST_CASES_DIR:-}" ]; then
     for guard in "${KIT_GUARDRAILS[@]}"; do
@@ -286,8 +283,7 @@ echo
 
 # ── Machine-wide test lock ───────────────────────────────────────────────────
 # Only one test run at a time on the machine, across every app that uses this
-# kit, so concurrent agent sessions stop slowing each other down (about 12 Chromes once
-# fought for the machine and every run got slower). Full runs and pattern runs
+# kit, so concurrent agent sessions stop slowing each other down. Full runs and pattern runs
 # both take it. A run that is refused before it starts (bad TEST_CASES, bad
 # TEST_SHARD, no cases matched, an unsafe TEST_OUT_DIR) never takes it or waits
 # for it.
@@ -352,9 +348,8 @@ echo
 
 # claim_dir <dir>: makes <dir> and succeeds only for the one call that made it.
 # A bare `mkdir` can't promise that: the uutils coreutils that Ubuntu 26.04
-# ships (CI's ubuntu-latest image) exits 0 when the directory appeared a moment
-# earlier from another process, so several racers all "won" a stale lock and
-# two suites overlapped. The winner is whoever creates <dir>/.made through
+# ships exits 0 when the directory appeared a moment earlier from another
+# process, so several racers could all "win". The winner is whoever creates <dir>/.made through
 # bash's noclobber redirect, which bash opens itself with O_CREAT|O_EXCL,
 # whatever coreutils the machine has. Used for the takeover claim and the
 # per-case claims; taking the lock does the same with its info file.
@@ -573,9 +568,8 @@ kill_tree() {
 # Milliseconds since the epoch (bash 5's $EPOCHREALTIME is microseconds).
 now_ms() { local t="${EPOCHREALTIME/./}"; echo $(( t / 1000 )); }
 
-# Built from shell arithmetic and builtins only: this loop runs once per case,
-# and every forked process (cat, awk) costs about 0.1 s on Windows, which made
-# the report take most of a minute on the full suite.
+# Built from shell arithmetic and builtins only: this runs once per case, and a
+# forked process (cat, awk) is slow on Windows.
 secs() { local t=$(( ($1 + 50) / 100 )); SECS="$(( t / 10 )).$(( t % 10 ))s"; }
 # slurp <var> <file> <default>: the file's first line into <var>, no fork.
 slurp() { local line; if [ -r "$2" ] && IFS= read -r line < "$2"; then printf -v "$1" '%s' "$line"; else printf -v "$1" '%s' "$3"; fi; }
@@ -593,8 +587,7 @@ SLOT_WS=""
 
 SLOT_PROFILE=""
 
-# The Chrome is force-killed (a graceful exit is the 2.6 to 19.5 s this design
-# removes), which skips Puppeteer's own cleanup of its temp profile. So each
+# The Chrome is force-killed (a graceful exit is slow), which skips Puppeteer's own cleanup of its temp profile. So each
 # slot Chrome gets a profile folder of a known name under $STATE, removed here
 # best effort: Windows may hold a file for a moment, and a leftover is picked up
 # by the final `rm -rf $STATE` and never fails the run.
@@ -673,16 +666,15 @@ worker() {
     slot_stop
 }
 
-# Compile the app's JSX once for the whole run (KIT_PRECOMPILE_SCRIPT) instead
-# of in every page load of every case; the app's server serves the result from
-# TEST_COMPILED_DIR. Skipped for the self-test's made-up cases, and a failed
-# compile just leaves the cases on the in-browser Babel they would have used
-# anyway.
+# Run the app's precompile script (KIT_PRECOMPILE_SCRIPT) once for the whole run
+# instead of in every case; the cases find the result in TEST_COMPILED_DIR.
+# Skipped for the self-test's made-up cases, and a failed run just leaves the
+# cases without it.
 if [ -n "$KIT_PRECOMPILE_SCRIPT" ] && [ -z "${TEST_CASES_DIR:-}" ] && [ "${TEST_PRECOMPILE:-1}" = 1 ]; then
     if node "$KIT_PRECOMPILE_SCRIPT" "$STATE/compiled" > "$STATE/precompile.log" 2>&1; then
         export TEST_COMPILED_DIR="$STATE/compiled"
     else
-        echo "Could not compile the app's JSX once (cases use in-browser Babel):"; cat "$STATE/precompile.log"
+        echo "Precompile script failed (cases run without TEST_COMPILED_DIR):"; cat "$STATE/precompile.log"
     fi
 fi
 
@@ -692,10 +684,7 @@ done
 wait
 
 # Every failed case gets one more try, one at a time with nothing else
-# running. Most flakes here come from load -- ERR_NO_BUFFER_SPACE, or a script
-# that had not finished loading ("APP_NAMESPACE is not defined") while five
-# other Chromes competed for the machine -- and a quiet machine removes that
-# cause. A real bug fails the same way twice, and only a case that fails both
+# running. Many flakes come from load, which a quiet machine removes. A real bug fails the same way twice, and only a case that fails both
 # times turns the run red. A pass on retry is still reported as one, with the
 # first attempt's output, so a flake gets looked into rather than hidden.
 RETRY=(); c=""   # c: filled by slurp
