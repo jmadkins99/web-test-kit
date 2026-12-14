@@ -19,3 +19,4 @@ jobs:
           node-version: 24
       - run: npm install --no-audit --no-fund
       - run: bash check-runner.sh
+      - run: bash check-helpers.sh
