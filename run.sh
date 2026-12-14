@@ -39,6 +39,17 @@ KIT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 #   KIT_PRECOMPILE_SCRIPT  a script run once per run as `node <script> <dir>`;
 #                          the cases get <dir> in TEST_COMPILED_DIR
 #   KIT_GUARDRAILS         commands (bash -c) run before a full run
+# Features that are off unless the config turns them on (see the kit's README):
+#   KIT_SERIAL             1: a case whose first lines hold `// @serial: <why>`
+#                          runs alone, after the parallel batch
+#   KIT_FAILED_CASES_LINE  1: a failed run's last line names the failed cases
+#   KIT_HOLD_LOCK          1: TEST_HOLD_LOCK=1 makes this run only hold the lock
+#   KIT_LOCK_HELD          1: TEST_LOCK_HELD=1 says a parent already holds it
+#   KIT_SERIAL_GATE        1: serial cases wait for the file in TEST_SERIAL_GATE
+#   KIT_FLAKY_MARKER       a line prefix; a passing case that prints a line
+#                          starting with it is reported FLAKY
+#   KIT_NOMATCH_LOCK_CHECK 1: a run whose filter matches no case leaves the
+#                          last-run folder alone while another run holds the lock
 KIT_LOCK_REPO=$(basename "$(cd .. && pwd)")
 KIT_CASES_DIR=cases
 KIT_JOBS=4
@@ -46,6 +57,13 @@ KIT_TIME_ZONE=
 KIT_NUMBERED_CASES=1
 KIT_PRECOMPILE_SCRIPT=
 KIT_GUARDRAILS=()
+KIT_SERIAL=0
+KIT_FAILED_CASES_LINE=0
+KIT_HOLD_LOCK=0
+KIT_LOCK_HELD=0
+KIT_SERIAL_GATE=0
+KIT_FLAKY_MARKER=
+KIT_NOMATCH_LOCK_CHECK=0
 # shellcheck source=/dev/null
 [ ! -f ./test-kit.config.sh ] || . ./test-kit.config.sh
 
@@ -252,6 +270,19 @@ fi
 
 TOTAL=${#NAMES[@]}
 
+# SERIAL[i] is 1 for a case that marks itself `// @serial: <reason>` in its
+# first lines (only when KIT_SERIAL=1).
+SERIAL=(); SERIAL_COUNT=0
+for i in "${!NAMES[@]}"; do
+    if [ "$KIT_SERIAL" = 1 ] && head -n 5 "${FILES[$i]}" | grep -q '^// @serial:'; then
+        SERIAL[$i]=1; SERIAL_COUNT=$((SERIAL_COUNT + 1))
+    else
+        SERIAL[$i]=0
+    fi
+done
+SERIAL_GATE=""
+if [ "$KIT_SERIAL_GATE" = 1 ]; then SERIAL_GATE="${TEST_SERIAL_GATE:-}"; fi
+
 if [ -n "$SHARD" ]; then
     echo "Shard $SHARD: every ${SHARD_N}th case, starting at #$SHARD_I"
 fi
@@ -260,13 +291,14 @@ if [ -n "$ONLY_SET" ]; then
 elif [ -n "$PATTERN" ]; then
     echo "Filter: only cases matching $PATTERN"
 fi
-if [ "$TOTAL" -eq 0 ]; then
-    echo "No cases matched."
-    refuse_run "No cases matched${PATTERN:+ the pattern $PATTERN}${SHARD:+ (shard $SHARD)}."
-    exit 1
+if [ "$TOTAL" -gt 0 ]; then
+    if [ "$KIT_SERIAL" = 1 ]; then
+        echo "Running $TOTAL case(s), $JOBS at a time, then $SERIAL_COUNT serial one(s) alone."
+    else
+        echo "Running $TOTAL case(s), $JOBS at a time."
+    fi
+    echo
 fi
-echo "Running $TOTAL case(s), $JOBS at a time."
-echo
 
 # Each case writes its own output to its own file. Nothing is printed while
 # cases are in flight: with several running at once, interleaved writes would
@@ -524,6 +556,22 @@ publish_interrupted() {
     } > "$OUT_DIR/summary.txt" 2>/dev/null
 }
 
+# No case matched: the last-run folder is replaced with a summary saying so.
+# With KIT_NOMATCH_LOCK_CHECK=1 the lock is looked at first, without taking it:
+# a live run that holds it (not a parent that holds it for this run) is about
+# to read its summary back, so the folder is left alone then.
+if [ "$TOTAL" -eq 0 ]; then
+    echo "No cases matched."
+    if [ "$KIT_NOMATCH_LOCK_CHECK" = 1 ] && ! { [ "$KIT_LOCK_HELD" = 1 ] && [ "${TEST_LOCK_HELD:-}" = 1 ]; } \
+        && read_lock_info && pid_alive "$INFO_PID"; then
+        echo "Another test run holds the machine-wide test lock, so the last-run folder ($OUT_DIR) was left alone."
+        echo "Nothing was run."
+    else
+        refuse_run "No cases matched${PATTERN:+ the pattern $PATTERN}${SHARD:+ (shard $SHARD)}."
+    fi
+    exit 1
+fi
+
 STATE=$(mktemp -d)
 trap 'INTERRUPTED=1; exit 130' INT
 trap 'INTERRUPTED=1; exit 143' TERM
@@ -538,7 +586,17 @@ cleanup() {
     rm -rf "$STATE" 2>/dev/null
 }
 trap cleanup EXIT
-acquire_lock
+# KIT_LOCK_HELD=1 and TEST_LOCK_HELD=1: a parent already holds the lock for this
+# run, so this one neither takes nor waits for it. KIT_HOLD_LOCK=1 and
+# TEST_HOLD_LOCK=1 is how that parent gets it: this process takes the lock,
+# writes a line to the file named by TEST_HOLD_LOCK_READY, and keeps the lock
+# until its parent exits or kills it. It runs no cases and leaves OUT_DIR alone.
+if ! { [ "$KIT_LOCK_HELD" = 1 ] && [ "${TEST_LOCK_HELD:-}" = 1 ]; }; then acquire_lock; fi
+if [ "$KIT_HOLD_LOCK" = 1 ] && [ "${TEST_HOLD_LOCK:-}" = 1 ]; then
+    echo held > "$TEST_HOLD_LOCK_READY"
+    while kill -0 "$PPID" 2> /dev/null; do sleep 0.5; done
+    exit 0
+fi
 rm -rf "$OUT_DIR"
 mkdir -p "$OUT_DIR"
 : > "$OUT_DIR/$OUT_MARKER"
@@ -660,6 +718,7 @@ run_case() {
 worker() {
     local i
     for i in "${!NAMES[@]}"; do
+        [ "${SERIAL[$i]}" = 0 ] || continue
         claim_dir "$STATE/claim.$i" || continue
         run_case "$i" "" "$1"
     done
@@ -682,6 +741,23 @@ for ((w = 1; w <= JOBS; w++)); do
     worker "$w" &
 done
 wait
+
+# KIT_SERIAL_GATE: wait for the caller's other work to finish first. Gives up
+# if the parent process is gone.
+if [ -n "$SERIAL_GATE" ]; then
+    while [ ! -e "$SERIAL_GATE" ]; do
+        kill -0 "$PPID" 2>/dev/null || { echo "The parent run is gone; stopping."; exit 1; }
+        sleep 0.3
+    done
+fi
+
+# Serial cases: alone, one at a time, on a Chrome of their own, once nothing
+# else is running, so load cannot skew a real-time wait.
+for i in "${!NAMES[@]}"; do
+    [ "${SERIAL[$i]}" = 1 ] || continue
+    run_case "$i" "" serial
+done
+slot_stop
 
 # Every failed case gets one more try, one at a time with nothing else
 # running. Many flakes come from load, which a quiet machine removes. A real bug fails the same way twice, and only a case that fails both
@@ -709,9 +785,14 @@ fi
 # OUT_DIR holds its result line, its first attempt's output and, if it was
 # retried, the retry's output. Cases that failed then passed are FLAKY.
 
+# has_flaky_marker <log>: a line of the log starts with KIT_FLAKY_MARKER.
+has_flaky_marker() {
+    [ -n "$KIT_FLAKY_MARKER" ] && M="$KIT_FLAKY_MARKER" awk 'index($0, ENVIRON["M"]) == 1 {f = 1; exit} END {exit !f}' "$1"
+}
+
 FAIL=0
 PASSED=0
-PASSED_LIST=(); FAILED_LIST=(); FLAKY_LIST=()
+PASSED_LIST=(); FAILED_LIST=(); FLAKY_LIST=(); FAILED_NAMES=()
 ms1=""; ms2=""; retry_code=""   # filled by slurp
 for i in "${!NAMES[@]}"; do
     printf -v key '%04d' "$i"
@@ -720,8 +801,17 @@ for i in "${!NAMES[@]}"; do
     slurp ms1 "$STATE/$key.ms" 0; secs "$ms1"; t1=$SECS
     slurp ms2 "$STATE/$key.retry.ms" 0; secs "$ms2"; t2=$SECS
     out="$OUT_DIR/$name.log"
-    printf "▶ %s ... " "$name"
-    if [ "$code" = "0" ]; then
+    label="$name"; [ "${SERIAL[$i]}" = 1 ] && label="$name (serial)"
+    printf "▶ %s ... " "$label"
+    if [ "$code" = "0" ] && has_flaky_marker "$STATE/$key.log"; then
+        # Passed first time, but the case printed the flaky marker, which would
+        # otherwise hide the flake.
+        echo "FLAKY: passed ($t1), but it printed the flaky marker"
+        PASSED=$((PASSED + 1))
+        FLAKY_LIST+=("$name  passed first time ($t1), but it printed the flaky marker")
+        { echo "RESULT: FLAKY (passed in $t1, but it printed the flaky marker)"; cat "$STATE/$key.log"; } > "$out"
+        if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::warning title=FLAKY test::$name printed the flaky marker"; fi
+    elif [ "$code" = "0" ]; then
         echo "PASS ($t1)"
         PASSED=$((PASSED + 1))
         PASSED_LIST+=("$name  $t1")
@@ -737,7 +827,7 @@ for i in "${!NAMES[@]}"; do
             if [ -n "${GITHUB_ACTIONS:-}" ]; then echo "::warning title=FLAKY test::$name failed once and passed on retry"; fi
         else
             echo "FAIL ($t1, retry $t2)"
-            FAILED_LIST+=("$name  failed twice ($t1, retry $t2)")
+            FAILED_LIST+=("$name  failed twice ($t1, retry $t2)"); FAILED_NAMES+=("$name.js")
             { echo "RESULT: FAIL (first attempt $t1, retry $t2)"; attempt_logs "$key" ""; } > "$out"
             FAIL=1
         fi
@@ -777,4 +867,7 @@ FINISHED=1
 
 echo
 cat "$OUT_DIR/summary.txt"
+# With KIT_FAILED_CASES_LINE=1 the last line is the verdict, for a parent
+# script or CI to read.
+if [ "$KIT_FAILED_CASES_LINE" = 1 ] && [ "$FAIL" = 1 ]; then echo "FAIL  cases: ${FAILED_NAMES[*]}"; fi
 exit $(( FAIL || CACHE_FAIL ))
