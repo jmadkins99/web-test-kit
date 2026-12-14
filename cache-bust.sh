@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# The kit's cache-busting check, run from an app's tests folder (by its CI and
-# by hand). Every local <script src> and
+# The kit's cache-busting check, run from an app's tests folder by the app's
+# guardrails and CI, and by hand. Every local <script src> and
 # <link rel=stylesheet> in index.html carries the same ?v=N, so a browser never
 # runs a new index.html against a cached old js/ or css/ file. Fails,
 # naming the cause, when:
@@ -9,9 +9,10 @@
 #      and css) differs from the merge base with
 #      origin/main (committed or not, untracked included) and N is not greater
 #      than N on origin/main. A change to index.html alone needs no bump.
-# Check 2 is skipped on branch main, where origin/main can't be found and while
-# origin/main has no index.html yet; CI's
-# lint job checks out with fetch-depth: 0 so that it is there.
+# Check 2 is skipped, with a note, on branch main, where origin/main can't be
+# found, while origin/main has no index.html yet and where there is no merge
+# base with origin/main (a shallow clone). A CI checkout needs fetch-depth: 0
+# for origin/main to be there.
 # Usage, from the app's tests folder: bash node_modules/web-test-kit/cache-bust.sh [repo root]
 # The repo root defaults to the tests folder's parent. The tests folder's
 # test-kit.config.sh may set KIT_CACHE_BUST_DIRS (a bash array of folders

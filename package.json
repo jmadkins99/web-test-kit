@@ -1,6 +1,6 @@
 {
   "name": "web-test-kit",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Shared test runner, machine-wide test lock and helpers for Josh's web apps",
   "license": "MIT",
   "files": [

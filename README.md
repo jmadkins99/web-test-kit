@@ -194,7 +194,7 @@ hashes) keeps its own check and does not use this one.
 `bash check-cache-bust.sh` builds small git repos in a temp folder and runs the
 check against one scenario each (differing `N`, a missing `N`, a change
 without a bump, uncommitted and untracked changes, an `N` that does not beat
-`origin/main`'s, the skips, a configured folder). CI runs it on every push.
+`origin/main`'s, the skips for `main`, no `origin/main` and no `index.html` on it yet, a configured folder). CI runs it on every push.
 
 ## The screenshot tool
 
@@ -210,7 +210,7 @@ with its hook:
 | `start()` | Async; serves the app and returns `{ url, stop() }`, `url` being the page to open. |
 | `launch()` | Async; returns a puppeteer browser. |
 | `checkPage(page)` | Optional; throws when the page is not safe to seed (gym-tracker refuses a page not on `127.0.0.1`). |
-| `seed(page, seed)` | Optional; seeds the app's state from the screens module's `seed`, which the kit passes through untouched. The kit reloads afterwards. |
+| `seed(page, seed)` | Optional; called on every size, before the first screen, with the screens module's `seed` (`undefined` when it has none), which the kit passes through untouched, so the app decides what an absent seed means (flashcards resets). The kit reloads afterwards. |
 | `waitForApp(page)` | Optional; waits until the app has rendered, after each reload. |
 | `helpers` | Optional object, handed to a screens module that is a function (with `pause`) and to each screen's `run(page, h)` beside the kit's `pause`, `clickText(page, selector, text)` and `reload()`. |
 
