@@ -1,3 +1,167 @@
 # web-test-kit
 
-Shared test tooling for Josh's web apps.
+Shared test tooling for Josh's web apps (gym-tracker, kanban, flashcards,
+public-gym-app): one test runner, the machine-wide test lock and the runner
+self-test, so a fix is made once instead of in four drifting copies.
+
+An app pins the kit as an npm git dependency at a release tag, in its tests'
+`package.json`:
+
+```json
+"devDependencies": { "web-test-kit": "github:jmadkins99/web-test-kit#v0.1.0" }
+```
+
+Never edit the kit under the app's `node_modules`. Fix it here, tag a release
+and bump the pin in the app.
+
+## What is in the kit
+
+| File | What it is |
+|---|---|
+| `run.sh` | The runner: runs the case files in parallel on one Chrome per job slot, retries failures once, writes `.last-run/`, takes the machine-wide lock. |
+| `lib/slot-chrome.js` | A slot's long-lived Chrome, started by the runner. |
+| `lib/chrome.js` | `findChrome()` and `launchChrome(userDataDir, timeZone)`, the one way every test Chrome is started. |
+| `check-runner.sh` | The runner self-test, with `selftest-cases/` and `selftest-chrome-cases/`. CI runs it on every push. |
+
+## Using the runner in an app
+
+The runner works in the current directory, which must be the app's tests
+folder. The app keeps a thin `tests/run.sh`, so `bash tests/run.sh` works:
+
+```bash
+#!/usr/bin/env bash
+cd "$(dirname "$0")" || exit 1
+[ -f node_modules/web-test-kit/run.sh ] || npm install --silent --no-audit --no-fund || exit 1
+exec bash node_modules/web-test-kit/run.sh "$@"
+```
+
+The runner itself installs the app's test dependencies when `node_modules` is
+missing or lacks one that `package.json` names. Shards (`TEST_SHARD=i/n`) are
+dealt round-robin.
+
+```bash
+bash run.sh                # everything
+bash run.sh 50 personal    # every case whose name contains 50 or personal
+TEST_CASES="01-a 02-b" bash run.sh   # exactly these cases
+TEST_JOBS=1 bash run.sh    # one at a time
+TEST_SHARD=2/4 bash run.sh # every 4th case from the 2nd
+```
+
+## The config file
+
+An app configures the runner in `tests/test-kit.config.sh`, a bash file the
+runner sources from the tests folder. Every setting is optional.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `KIT_LOCK_REPO` | name of the folder above the tests folder | The repo name written into the machine-wide lock's `info`. |
+| `KIT_CASES_DIR` | `cases` | Folder of case files, relative to the tests folder. |
+| `KIT_JOBS` | `4` | How many cases run at once, and so how many slot Chromes. `TEST_JOBS` overrides it for one run. |
+| `KIT_TIME_ZONE` | unset | A `TZ` the runner exports to everything it starts, and gives to the slot Chromes. |
+| `KIT_NUMBERED_CASES` | `1` | `1`: a run is refused when two case files share a number prefix. `0` for apps whose cases are named, not numbered. |
+| `KIT_PRECOMPILE_SCRIPT` | unset | A script, run once per run as `node <script> <dir>` before the cases start. The cases get the folder in `TEST_COMPILED_DIR`. A failed run of it is reported and the cases run without. `TEST_PRECOMPILE=0` skips it. |
+| `KIT_GUARDRAILS` | none | A bash array of commands, each run with `bash -c` from the tests folder before a full run (not a filtered run, a shard or a `TEST_CASES` run). One that fails fails the run. |
+
+```bash
+#!/usr/bin/env bash
+# shellcheck disable=SC2034 # the runner reads these after sourcing this file
+KIT_LOCK_REPO=gym-tracker
+KIT_JOBS=8
+KIT_TIME_ZONE=America/Phoenix
+KIT_PRECOMPILE_SCRIPT=lib/precompile.js
+KIT_GUARDRAILS=("bash ./check-cache-bust.sh" "bash ./check-no-sync-waits.sh")
+```
+
+Other settings, all environment variables: `TEST_CASE_TIMEOUT` (seconds per
+case, default 120), `TEST_LOCK_POLL`, and `TEST_CASES_DIR`, `TEST_OUT_DIR`,
+`TEST_LOCK_FILE`, `TEST_LOCK_TMP` and `TEST_SLOT_CHROME`, which only the
+runner self-test sets.
+
+## The machine-wide test lock
+
+Only one run at a time on the machine, across every app that uses the kit, so
+concurrent sessions stop slowing each other down. Full runs and pattern runs
+both take it; a run refused up front (bad `TEST_CASES`, a filter that matches
+nothing, bad `TEST_SHARD`, no cases matched, an unsafe `TEST_OUT_DIR`) never
+waits for it.
+
+- **Where:** a directory `machine-test-run.lock` in the user's temp folder,
+  found the same way in every session whatever `TMPDIR` a session sets: in Git
+  Bash on Windows `$LOCALAPPDATA/Temp` (through `cygpath`), otherwise `/tmp`.
+  `TEST_LOCK_FILE` overrides the path and `TEST_LOCK_TMP` stands in for
+  `/tmp`; only `check-runner.sh` sets them.
+- **Contents:** one file, `<lock>/info`, three `key=value` lines:
+  `repo=<KIT_LOCK_REPO>`, `pid=<the runner's own $$>`,
+  `started=<epoch seconds>`.
+- **Taking it:** `mkdir <lock>`, then write `<lock>/info` through bash's
+  noclobber redirect (`set -C`), which creates it with `O_CREAT|O_EXCL`, so
+  two runs can never both win and the winner's `info` is written in the same
+  step. A bare `mkdir` is not enough: the uutils coreutils on Ubuntu 26.04
+  exit 0 when another process made the folder a moment earlier. The other
+  claims below use the runner's `claim_dir`: `mkdir <dir>`, then create
+  `<dir>/.made` the same way. The per-case claims use it too.
+- **Held:** the run prints once which repo and pid hold it and since when,
+  then polls every `TEST_LOCK_POLL` seconds (default 2).
+- **Stale:** the holder's pid is gone (`kill -0` fails and `/proc/<pid>` is
+  missing), or `info` stays unreadable for 5 seconds. A run that read pid `P`
+  and `started` `S` from a stale lock claims that lock with
+  `claim_dir <lock>/takeover-P-S`. The claim sits inside the lock, so of all
+  the runs that saw the same stale lock only one gets it, and a run with an out
+  of date view only leaves its claim folder in a newer lock (it never removes
+  it, since by then that folder may be another run's claim). With the claim
+  made, it re-reads `info`, and only if it still says `P` and `S` and `P` is
+  still gone does it retire the lock, then go round the normal `claim_dir`
+  again. For an unreadable `info` the run first makes `<lock>/watch-<its pid>`
+  and waits the 5 seconds; that folder still being there when it claims proves
+  it is the same lock, not a new one about to write its `info`.
+- **Retiring:** `mv -T <lock> <lock>.gone.<pid>.<random>`, one atomic rename,
+  then delete the moved copy (if the rename fails, as Windows can while a file
+  inside is open, `rm -rf <lock>`). Only the holder or the one run with the
+  claim ever retires a lock, and nothing removes a lock by path after a
+  separate check, so a lock another run has just taken is never removed. The
+  next run to take the lock deletes any `.gone.*` copy left behind.
+- **Old claims:** a run killed in the few milliseconds between claiming a
+  stale lock and retiring it leaves its claim folder behind. A claim older
+  than 60 seconds (its mtime) is stale, and the claim's next generation is
+  open: a run that finds `takeover-P-S` that old tries
+  `claim_dir <lock>/takeover-P-S.1`, then `.2` if that is old too, and so on.
+  The first generation it can't make that is younger than 60 seconds is a
+  takeover in progress: the run says so once and waits. No claim is ever moved
+  or deleted (they go with their lock when it is retired), so a fresh claim is
+  always respected, and only one of the runs that find a claim old makes the
+  next one.
+- **Release:** the `EXIT` trap retires the directory if `info` still names this
+  pid, on a normal end, a failure, Ctrl+C or kill. It also stops cases still in
+  flight, and an interrupted run first publishes the logs it has and a summary
+  marked `INTERRUPTED` into the last-run folder.
+
+The pid is bash's own `$$`, which in Git Bash is the MSYS pid, not the Windows
+one. Every runner is a Git Bash process, so they all see the same pids and
+`kill -0` works across them. A crash can leave a pid that an unrelated process
+later reuses. Delete the directory by hand only if a run waits on a holder
+that is not a test run.
+
+One window is left open, because a claim counts as dead by its age alone and
+nothing can tell a stalled run from a dead one. If a run stalls for more than
+60 seconds (stopped with `SIGSTOP`, or the machine slept) in the few
+milliseconds between re-reading `info` and the rename that retires the lock, a
+waiter can make the next claim, retire the stale lock and take the lock. The
+stalled run then resumes and renames that new, live lock away, and the next
+waiter can start a second suite alongside it.
+
+## The runner self-test
+
+`bash check-runner.sh` (or `npm test`) runs `run.sh` as a whole process against
+made-up cases and checks exit codes, the printed summary and the last-run
+folder: pass, fail and flaky cases, several filters, `TEST_CASES`, shards, the
+settings checks, dependency install, the whole lock convention (waiting,
+reporting the holder, stale takeover, racing runs, release on SIGTERM), one
+Chrome per slot with separate storage per case, a crashed Chrome being
+replaced, and a made-up app folder with a config file. It needs Chrome and
+`puppeteer-core` (`npm install` first). It never touches the real lock or the
+real `.last-run/`. CI runs it on every push.
+
+## Releasing
+
+Change the kit on a branch, merge it, tag a release (`git tag v0.2.0`, push the
+tag) and bump the `#v...` pin in each app that wants it.

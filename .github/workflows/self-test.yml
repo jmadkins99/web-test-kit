@@ -1,0 +1,21 @@
+name: self-test
+
+# The runner self-test on every push, to any branch.
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  runner-self-test:
+    runs-on: ubuntu-latest # ships Google Chrome at /usr/bin/google-chrome
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: npm install --no-audit --no-fund
+      - run: bash check-runner.sh
