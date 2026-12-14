@@ -1,0 +1,23 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body { margin: 0; }
+  .bottom-nav { position: fixed; left: 0; right: 0; bottom: 0; height: 40px; background: #ccc; }
+  .covered { position: fixed; top: 0; left: 0; width: 100%; height: 100%; display: none; }
+</style>
+</head>
+<body>
+<button class="plain">Edit Plan</button>
+<button class="plain">Edit</button>
+<div class="bottom-nav"></div>
+<script>
+  document.querySelectorAll('.plain').forEach(function (b) {
+    b.addEventListener('click', function () { window.tapped = b.textContent; });
+  });
+  window.zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  setTimeout(function () { window.ready = true; }, 100);
+</script>
+</body>
+</html>

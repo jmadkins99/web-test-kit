@@ -5,12 +5,17 @@
   "license": "MIT",
   "files": [
     "run.sh",
-    "lib/"
+    "lib/",
+    "check-shellcheck.sh",
+    "check-precompile.js"
   ],
   "scripts": {
-    "test": "bash check-runner.sh"
+    "test": "bash check-runner.sh && bash check-helpers.sh"
   },
   "dependencies": {
     "puppeteer-core": "^22.0.0"
+  },
+  "devDependencies": {
+    "@babel/standalone": "^7"
   }
 }
