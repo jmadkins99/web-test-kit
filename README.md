@@ -22,6 +22,8 @@ and bump the pin in the app.
 | `lib/slot-chrome.js` | A slot's long-lived Chrome, started by the runner. |
 | `lib/chrome.js` | `findChrome()` and `launchChrome(userDataDir, timeZone)`, the launcher the runner's slot Chromes use and that an app's cases can share. |
 | `check-runner.sh` | The runner self-test, with `selftest-cases/` and `selftest-chrome-cases/`. CI runs it on every push. |
+| `cache-bust.sh` | The uniform `?v=` cache-bust check. Self-test: `check-cache-bust.sh`, run by CI on every push. |
+| `lib/screens.js` | The core of the screenshot tool; the app supplies the hook. |
 
 ## Using the runner in an app
 
@@ -165,10 +167,63 @@ replaced, and a made-up app folder with a config file. It needs Chrome and
 `puppeteer-core` (`npm install` first). It never touches the real lock or the
 real `.last-run/`. CI runs it on every push.
 
+## The cache-bust check
+
+`cache-bust.sh` keeps a browser from running a new `index.html` against a
+cached old script or stylesheet. Every local `<script src>` and
+`<link rel=stylesheet>` in the repo's `index.html` must carry the same `?v=N`,
+and when a file under one of the app's folders differs from the merge base with
+`origin/main` (committed, uncommitted or untracked), `N` must be greater than
+`N` on `origin/main`. A change to `index.html` alone needs no bump. The bump
+check is skipped on branch `main`, with no `origin/main` (the equal-`N` check
+still runs), while `origin/main` has no `index.html` yet (the app's first
+branch) and with no merge base (a shallow clone). CI's checkout needs
+`fetch-depth: 0` for `origin/main` to be there.
+
+Run it from the app's tests folder, so a guardrail line works:
+`bash node_modules/web-test-kit/cache-bust.sh [repo root]` (the root defaults
+to the tests folder's parent). Config, in `tests/test-kit.config.sh`:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `KIT_CACHE_BUST_DIRS` | `(js css)` | Bash array of the app's folders, relative to the repo root, whose changes need a bump (kanban: `(js css extras)`). |
+
+An app whose assets are versioned differently (gym-tracker's per-asset
+hashes) keeps its own check and does not use this one.
+
+`bash check-cache-bust.sh` builds small git repos in a temp folder and runs the
+check against one scenario each (differing `N`, a missing `N`, a change
+without a bump, uncommitted and untracked changes, an `N` that does not beat
+`origin/main`'s, the skips for `main`, no `origin/main` and no `index.html` on it yet, a configured folder). CI runs it on every push.
+
+## The screenshot tool
+
+`lib/screens.js` is the core: it walks a list of screens and writes a phone
+(390x844, DPR 2) and a desktop (1280x900) PNG of each, `NN-<name>-<size>.png`,
+printing every path, and stops the server and Chrome even when a screen
+fails. It knows nothing about an app's state. The app keeps a thin
+`tests/tools/screens.js` that calls `require('web-test-kit/lib/screens').main(app)`
+with its hook:
+
+| Hook | Meaning |
+|---|---|
+| `start()` | Async; serves the app and returns `{ url, stop() }`, `url` being the page to open. |
+| `launch()` | Async; returns a puppeteer browser. |
+| `checkPage(page)` | Optional; throws when the page is not safe to seed (gym-tracker refuses a page not on `127.0.0.1`). |
+| `seed(page, seed)` | Optional; called on every size, before the first screen, with the screens module's `seed` (`undefined` when it has none), which the kit passes through untouched, so the app decides what an absent seed means (flashcards resets). The kit reloads afterwards. |
+| `waitForApp(page)` | Optional; waits until the app has rendered, after each reload. |
+| `helpers` | Optional object, handed to a screens module that is a function (with `pause`) and to each screen's `run(page, h)` beside the kit's `pause`, `clickText(page, selector, text)` and `reload()`. |
+
+Run: `node tests/tools/screens.js <out-dir> <screens-module>`. The screens
+module exports `{ seed?, screens: [{ name, run?(page, h) }] }`, or a function
+returning it. Screens run in order on one page per size, so a step builds on
+the last.
+
 ## Releasing
 
-Change the kit on a branch, merge it, set `version` in the kit's
+Change the kit on a branch and, in the same PR, set `version` in the kit's
 `package.json` to the new number (it must equal the tag without the `v`: the
 apps' `tests/run.sh` reinstalls the kit when the installed version differs from
-the pinned tag), tag a release (`git tag v0.2.0`, push the tag) and bump the
-`#v...` pin in each app that wants it.
+the pinned tag). Merge the PR once `runner-self-test` passes, tag the merge
+commit on `origin/main` (`git tag v0.2.0 origin/main`, push the tag) and bump
+the `#v...` pin in each app that wants it.
