@@ -9,7 +9,7 @@
 set -u
 
 if ! command -v shellcheck >/dev/null 2>&1; then
-    echo "shellcheck: not installed here, skipping (an app's CI runs it)"
+    echo "shellcheck: not installed here, skipping"
     exit 0
 fi
 
