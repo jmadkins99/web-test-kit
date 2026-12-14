@@ -447,6 +447,7 @@ KIT_TIME_ZONE=Pacific/Auckland
 KIT_NUMBERED_CASES=${FIXTURE_NUMBERED:-0}
 KIT_PRECOMPILE_SCRIPT=lib/precompile.js
 KIT_GUARDRAILS=("bash guard.sh")
+KIT_FAILED_CASES_LINE=${FIXTURE_FAILLINE:-0}
 EOF
 cat > "$APP/guard.sh" <<'EOF'
 echo ran >> guard.marks
@@ -487,6 +488,8 @@ app_runner cfg-shard TEST_SHARD=1/2
 { [ "$CODE" = 0 ] && [ "$(wc -l < "$APP/guard.marks")" = 1 ]; } && ok "a shard skips the guardrails" || fail "a shard ran the guardrails (exit $CODE)"
 app_runner cfg-guard GUARD_FAIL=1
 { [ "$CODE" = 1 ] && has cfg-guard "guardrail check FAILED"; } && ok "a failing guardrail fails the run and the summary says so" || fail "a failing guardrail did not fail the run (exit $CODE)"
+app_runner cfg-guard-line GUARD_FAIL=1 FIXTURE_FAILLINE=1
+{ [ "$CODE" = 1 ] && [ "$(tail -n 1 "$WORK/cfg-guard-line.out")" = "FAIL  cases: (guardrail check failed)" ]; } && ok "with KIT_FAILED_CASES_LINE=1 a run that fails only on a guardrail still ends with the failed line" || fail "guardrail-only failure: exit $CODE, last line '$(tail -n 1 "$WORK/cfg-guard-line.out")'"
 app_runner cfg-jobs TEST_JOBS=1
 has cfg-jobs "Running 2 case(s), 1 at a time" && ok "TEST_JOBS beats KIT_JOBS" || fail "TEST_JOBS did not override the configured jobs"
 app_runner cfg-numbered FIXTURE_NUMBERED=1
@@ -535,7 +538,7 @@ feat_runner serial F_SERIAL=1 TEST_CASES="$SERIAL_SET"
 { [ "$(ends serial)" = 3 ] && [ "$(sed -n '3,4p' "$WORK/slog-serial" | grep -c '^end')" = 2 ] && [ "$(sed -n '5,6p' "$WORK/slog-serial" | tr '\n' ' ')" = "start 20-serial end 20-serial " ]; } && ok "the serial case started and ended after both parallel cases had ended" || fail "serial case did not run last: $(slog_order serial)"
 { has serial "20-serial (serial)" && has serial "then 1 serial one(s) alone"; } && ok "the printed result marks the serial case" || fail "serial case not marked in the output"
 feat_runner serial-off TEST_CASES="$SERIAL_SET"
-{ [ "$CODE" = 0 ] && [ "$(head -n 1 "$WORK/slog-serial-off")" = "start 20-serial" ] && ! has serial-off "(serial)"; } && ok "without KIT_SERIAL the marker is ignored and the case runs in the batch" || fail "KIT_SERIAL=0 still ran the marked case serially"
+{ [ "$CODE" = 0 ] && [ "$(grep -n 'start 20-serial' "$WORK/slog-serial-off" | cut -d: -f1)" -lt "$(grep -n '^end' "$WORK/slog-serial-off" | head -n 1 | cut -d: -f1)" ] && ! has serial-off "(serial)"; } && ok "without KIT_SERIAL the marker is ignored and the case runs in the batch" || fail "KIT_SERIAL=0 still ran the marked case serially"
 
 echo "the failed-cases line (KIT_FAILED_CASES_LINE=1)"
 feat_runner failline F_FAILED_LINE=1 TEST_CASES="24-fail 25-pass"
@@ -567,6 +570,7 @@ feat_runner_bg ignores-held TEST_LOCK_HELD=1 TEST_CASES="25-pass"; WAITER=$BG_PI
 kill "$WAITER" 2>/dev/null; wait "$WAITER" 2>/dev/null
 kill "$HOLDER_RUN" 2>/dev/null; wait "$HOLDER_RUN" 2>/dev/null
 [ ! -d "$LOCK" ] && ok "the lock is released when the holder is stopped" || fail "the lock is still held after the holder was stopped"
+! grep -q "command not found" "$WORK/holder.out" && ok "stopping the holder prints no error" || fail "the holder printed an error on exit: $(cat "$WORK/holder.out")"
 rm -f "$HREADY"
 feat_runner hold-off TEST_HOLD_LOCK=1 TEST_HOLD_LOCK_READY="$HREADY" TEST_CASES="25-pass"
 { [ "$CODE" = 0 ] && [ ! -e "$HREADY" ] && [ -f "$WORK/out-hold-off/25-pass.log" ]; } && ok "without KIT_HOLD_LOCK, TEST_HOLD_LOCK=1 is ignored and the cases run" || fail "TEST_HOLD_LOCK acted with the feature off (exit $CODE)"
@@ -596,6 +600,13 @@ feat_runner nm F_NOMATCH=1
 { [ "$CODE" = 1 ] && has nm "No cases matched" && has nm "was left alone" && [ -f "$NMLOG" ] && [ "$(lock_pid)" = "$NMHOLDER" ]; } && ok "a live holder keeps the last-run folder, and the lock is untouched" || fail "no-match run with a held lock: exit $CODE, folder $(ls "$WORK/out-nm" 2>&1 | tr '\n' ' ')"
 feat_runner nm F_NOMATCH=1 F_HELD=1 TEST_LOCK_HELD=1
 nm_replaced && ok "a parent's own hold does not count: the folder is replaced" || fail "no-match run under the parent's lock left the folder (exit $CODE)"
+kill "$NMHOLDER" 2>/dev/null; wait "$NMHOLDER" 2>/dev/null
+nm_setup
+FEAT_ARGS=(no-such-a no-such-b)
+sleep 60 & NMHOLDER=$!
+write_lock holder-app "$NMHOLDER" "$(date +%s)"
+feat_runner nm F_NOMATCH=1
+{ [ "$CODE" = 1 ] && has nm "Filter(s) that match no case" && [ -f "$NMLOG" ] && [ "$(lock_pid)" = "$NMHOLDER" ]; } && ok "several unmatched filters also leave the last-run folder alone while another run holds the lock" || fail "unmatched filters with a held lock: exit $CODE, folder $(ls "$WORK/out-nm" 2>&1 | tr '\n' ' ')"
 kill "$NMHOLDER" 2>/dev/null; wait "$NMHOLDER" 2>/dev/null
 nm_setup
 feat_runner nm F_NOMATCH=1

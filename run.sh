@@ -155,6 +155,38 @@ if [ -n "${TEST_OUT_DIR:-}" ] && [ -e "$OUT_DIR" ]; then
     fi
 fi
 
+# Lock location and lookup, used by the refused-run checks below and by the lock
+# code further down.
+if [ -n "${LOCALAPPDATA:-}" ] && command -v cygpath > /dev/null 2>&1; then
+    LOCK_TMP="$(cygpath -u "$LOCALAPPDATA")/Temp"
+else
+    LOCK_TMP="${TEST_LOCK_TMP:-/tmp}"     # TEST_LOCK_TMP: check-runner.sh only
+fi
+LOCK_DIR="${TEST_LOCK_FILE:-$LOCK_TMP/machine-test-run.lock}"
+LOCK_INFO="$LOCK_DIR/info"
+LOCK_POLL="${TEST_LOCK_POLL:-2}"
+LOCK_HELD=0
+LOCK_REPO="$KIT_LOCK_REPO"
+
+# read_lock_info: one read of <lock>/info into INFO_REPO, INFO_PID and
+# INFO_STARTED (empty when missing). Returns 1 if the lock directory is gone.
+read_lock_info() {
+    local text
+    text=$(cat "$LOCK_INFO" 2>/dev/null)
+    INFO_REPO=$(sed -n 's/^repo=//p' <<< "$text" | head -n 1)
+    INFO_PID=$(sed -n 's/^pid=//p' <<< "$text" | head -n 1)
+    INFO_STARTED=$(sed -n 's/^started=//p' <<< "$text" | head -n 1)
+    [ -n "$text" ] || [ -d "$LOCK_DIR" ]
+}
+pid_alive() { [[ "$1" =~ ^[0-9]+$ ]] && { kill -0 "$1" 2>/dev/null || [ -e "/proc/$1" ]; }; }
+
+# other_run_holds_lock: KIT_NOMATCH_LOCK_CHECK=1 and a live run other than this
+# run's parent holds the lock, so the last-run folder is not this run's to replace.
+other_run_holds_lock() {
+    [ "$KIT_NOMATCH_LOCK_CHECK" = 1 ] && ! { [ "$KIT_LOCK_HELD" = 1 ] && [ "${TEST_LOCK_HELD:-}" = 1 ]; } \
+        && read_lock_info && pid_alive "$INFO_PID"
+}
+
 # A refused run (bad TEST_CASES, a filter that matches nothing, or no case matched) still replaces the output
 # folder, with a summary saying why nothing ran, so a reader of .last-run/
 # never mistakes the previous run's results for this one's. It runs only after
@@ -184,7 +216,7 @@ if [ -z "$ONLY_SET" ] && [ "$#" -gt 1 ]; then
     if [ "${#UNMATCHED[@]}" -gt 0 ]; then
         echo "Filter(s) that match no case in $CASES_DIR/: ${UNMATCHED[*]}"
         echo "Nothing was run."
-        refuse_run "Filter(s) that match no case in $CASES_DIR/: ${UNMATCHED[*]}"
+        if ! other_run_holds_lock; then refuse_run "Filter(s) that match no case in $CASES_DIR/: ${UNMATCHED[*]}"; fi
         exit 1
     fi
 fi
@@ -307,18 +339,21 @@ fi
 # Two folders. STATE is scratch (exit codes, timings, raw attempt logs) and is
 # deleted on exit. OUT_DIR (tests/.last-run/, git-ignored) is the record that
 # survives: replaced by every run that gets past the settings checks (a refused
-# TEST_CASES, unmatched-filter or no-match run replaces it without the lock, see refuse_run), one
-# <case>.log per case run plus summary.txt, written at the end. A failure is
+# TEST_CASES, unmatched-filter or no-match run replaces it without taking the
+# lock, see refuse_run; with KIT_NOMATCH_LOCK_CHECK=1 the last two leave it alone
+# while another run holds the lock), one <case>.log per case run plus summary.txt, written at the end. A failure is
 # read with `cat`, never by rerunning the suite. A real run takes the lock
 # (below) before it replaces OUT_DIR, so a run that is still waiting never wipes
 # the folder of the run holding it.
 
 # ── Machine-wide test lock ───────────────────────────────────────────────────
 # Only one test run at a time on the machine, across every app that uses this
-# kit, so concurrent agent sessions stop slowing each other down. Full runs and pattern runs
-# both take it. A run that is refused before it starts (bad TEST_CASES, bad
-# TEST_SHARD, no cases matched, an unsafe TEST_OUT_DIR) never takes it or waits
-# for it.
+# kit, so concurrent agent sessions stop slowing each other down. Full runs and
+# pattern runs both take it. A run that is refused before it starts (bad
+# TEST_CASES, unmatched filters, bad TEST_SHARD, no cases matched, an unsafe
+# TEST_OUT_DIR) never takes it or waits for it. A parent script such as
+# kanban's tests/all.sh holds it once for its child runs (KIT_HOLD_LOCK,
+# KIT_LOCK_HELD).
 #
 # THE CONVENTION (also in the kit's README, "The machine-wide test lock"):
 #   Where:    a DIRECTORY named machine-test-run.lock in the user's temp
@@ -386,29 +421,6 @@ fi
 # whatever coreutils the machine has. Used for the takeover claim and the
 # per-case claims; taking the lock does the same with its info file.
 claim_dir() { mkdir "$1" 2>/dev/null && ( set -C; : > "$1/.made" ) 2>/dev/null; }
-
-if [ -n "${LOCALAPPDATA:-}" ] && command -v cygpath > /dev/null 2>&1; then
-    LOCK_TMP="$(cygpath -u "$LOCALAPPDATA")/Temp"
-else
-    LOCK_TMP="${TEST_LOCK_TMP:-/tmp}"     # TEST_LOCK_TMP: check-runner.sh only
-fi
-LOCK_DIR="${TEST_LOCK_FILE:-$LOCK_TMP/machine-test-run.lock}"
-LOCK_INFO="$LOCK_DIR/info"
-LOCK_POLL="${TEST_LOCK_POLL:-2}"
-LOCK_HELD=0
-LOCK_REPO="$KIT_LOCK_REPO"
-
-# read_lock_info: one read of <lock>/info into INFO_REPO, INFO_PID and
-# INFO_STARTED (empty when missing). Returns 1 if the lock directory is gone.
-read_lock_info() {
-    local text
-    text=$(cat "$LOCK_INFO" 2>/dev/null)
-    INFO_REPO=$(sed -n 's/^repo=//p' <<< "$text" | head -n 1)
-    INFO_PID=$(sed -n 's/^pid=//p' <<< "$text" | head -n 1)
-    INFO_STARTED=$(sed -n 's/^started=//p' <<< "$text" | head -n 1)
-    [ -n "$text" ] || [ -d "$LOCK_DIR" ]
-}
-pid_alive() { [[ "$1" =~ ^[0-9]+$ ]] && { kill -0 "$1" 2>/dev/null || [ -e "/proc/$1" ]; }; }
 
 # retire_lock: moves the lock directory aside in one rename, then deletes the
 # moved copy. Only call it for a lock this run owns (its own, or the stale one
@@ -558,12 +570,11 @@ publish_interrupted() {
 
 # No case matched: the last-run folder is replaced with a summary saying so.
 # With KIT_NOMATCH_LOCK_CHECK=1 the lock is looked at first, without taking it:
-# a live run that holds it (not a parent that holds it for this run) is about
-# to read its summary back, so the folder is left alone then.
+# a live run that holds it (not a parent that holds it for this run) owns the
+# folder, and its summary is still to be read, so the folder is left alone then.
 if [ "$TOTAL" -eq 0 ]; then
     echo "No cases matched."
-    if [ "$KIT_NOMATCH_LOCK_CHECK" = 1 ] && ! { [ "$KIT_LOCK_HELD" = 1 ] && [ "${TEST_LOCK_HELD:-}" = 1 ]; } \
-        && read_lock_info && pid_alive "$INFO_PID"; then
+    if other_run_holds_lock; then
         echo "Another test run holds the machine-wide test lock, so the last-run folder ($OUT_DIR) was left alone."
         echo "Nothing was run."
     else
@@ -571,6 +582,44 @@ if [ "$TOTAL" -eq 0 ]; then
     fi
     exit 1
 fi
+
+# kill_tree and slot_stop come before the exit trap, which calls them, so a run
+# that exits early (the lock holder) finds them defined.
+# A case gets TEST_CASE_TIMEOUT seconds (default 120, about ten times the
+# slowest case) and is then killed. Without a limit, one hung case -- a Chrome
+# that never closes, a promise that never resolves -- hangs the whole run with
+# no output at all, because nothing is printed until every case is done. The
+# kill has to take the case's Chrome with it: its `finally { browser.close() }`
+# never runs when the process is killed from outside, so a plain kill leaves a
+# ~200 MB Chrome behind for every timeout. On Windows taskkill /T walks the
+# tree for us; on Linux puppeteer puts Chrome in a process group of its own, so
+# killing node's group would miss it, and the tree is walked by parent pid
+# instead, stopping each parent first so it cannot spawn a child mid-walk.
+kill_tree() {
+    if [ -r "/proc/$1/winpid" ]; then
+        taskkill //T //F //PID "$(cat "/proc/$1/winpid")" > /dev/null 2>&1
+    else
+        kill -STOP "$1" 2>/dev/null
+        local kid
+        for kid in $(pgrep -P "$1"); do kill_tree "$kid"; done
+        kill -KILL "$1" 2>/dev/null
+    fi
+}
+
+SLOT_PID=""
+SLOT_WS=""
+
+SLOT_PROFILE=""
+
+# The Chrome is force-killed (a graceful exit is slow), which skips Puppeteer's own cleanup of its temp profile. So each
+# slot Chrome gets a profile folder of a known name under $STATE, removed here
+# best effort: Windows may hold a file for a moment, and a leftover is picked up
+# by the final `rm -rf $STATE` and never fails the run.
+slot_stop() {
+    if [ -n "$SLOT_PID" ] && kill -0 "$SLOT_PID" 2>/dev/null; then kill_tree "$SLOT_PID"; fi
+    if [ -n "$SLOT_PROFILE" ]; then rm -rf "$SLOT_PROFILE" 2>/dev/null || true; fi
+    SLOT_PID=""; SLOT_WS=""; SLOT_PROFILE=""
+}
 
 STATE=$(mktemp -d)
 trap 'INTERRUPTED=1; exit 130' INT
@@ -602,26 +651,6 @@ mkdir -p "$OUT_DIR"
 : > "$OUT_DIR/$OUT_MARKER"
 OUT_READY=1
 
-# A case gets TEST_CASE_TIMEOUT seconds (default 120, about ten times the
-# slowest case) and is then killed. Without a limit, one hung case -- a Chrome
-# that never closes, a promise that never resolves -- hangs the whole run with
-# no output at all, because nothing is printed until every case is done. The
-# kill has to take the case's Chrome with it: its `finally { browser.close() }`
-# never runs when the process is killed from outside, so a plain kill leaves a
-# ~200 MB Chrome behind for every timeout. On Windows taskkill /T walks the
-# tree for us; on Linux puppeteer puts Chrome in a process group of its own, so
-# killing node's group would miss it, and the tree is walked by parent pid
-# instead, stopping each parent first so it cannot spawn a child mid-walk.
-kill_tree() {
-    if [ -r "/proc/$1/winpid" ]; then
-        taskkill //T //F //PID "$(cat "/proc/$1/winpid")" > /dev/null 2>&1
-    else
-        kill -STOP "$1" 2>/dev/null
-        local kid
-        for kid in $(pgrep -P "$1"); do kill_tree "$kid"; done
-        kill -KILL "$1" 2>/dev/null
-    fi
-}
 
 # Milliseconds since the epoch (bash 5's $EPOCHREALTIME is microseconds).
 now_ms() { local t="${EPOCHREALTIME/./}"; echo $(( t / 1000 )); }
@@ -640,20 +669,6 @@ slurp() { local line; if [ -r "$2" ] && IFS= read -r line < "$2"; then printf -v
 # the case that was on it (which then goes through the one-retry path below),
 # not the rest of the slot. SLOT_* belong to whichever shell is running the
 # slot: a worker subshell, or the main shell for the retry pass.
-SLOT_PID=""
-SLOT_WS=""
-
-SLOT_PROFILE=""
-
-# The Chrome is force-killed (a graceful exit is slow), which skips Puppeteer's own cleanup of its temp profile. So each
-# slot Chrome gets a profile folder of a known name under $STATE, removed here
-# best effort: Windows may hold a file for a moment, and a leftover is picked up
-# by the final `rm -rf $STATE` and never fails the run.
-slot_stop() {
-    if [ -n "$SLOT_PID" ] && kill -0 "$SLOT_PID" 2>/dev/null; then kill_tree "$SLOT_PID"; fi
-    if [ -n "$SLOT_PROFILE" ]; then rm -rf "$SLOT_PROFILE" 2>/dev/null || true; fi
-    SLOT_PID=""; SLOT_WS=""; SLOT_PROFILE=""
-}
 
 # slot_ensure <name> <case log>: leaves SLOT_WS naming a live Chrome, starting
 # (or replacing) it if needed. Returns 1 and writes why to the case log if it
@@ -742,8 +757,9 @@ for ((w = 1; w <= JOBS; w++)); do
 done
 wait
 
-# KIT_SERIAL_GATE: wait for the caller's other work to finish first. Gives up
-# if the parent process is gone.
+# KIT_SERIAL_GATE: wait until the file TEST_SERIAL_GATE exists, which the
+# parent (kanban's tests/all.sh) creates once its other work (the sync tests)
+# has finished. Stops the run if the parent process is gone.
 if [ -n "$SERIAL_GATE" ]; then
     while [ ! -e "$SERIAL_GATE" ]; do
         kill -0 "$PPID" 2>/dev/null || { echo "The parent run is gone; stopping."; exit 1; }
@@ -751,8 +767,8 @@ if [ -n "$SERIAL_GATE" ]; then
     done
 fi
 
-# Serial cases: alone, one at a time, on a Chrome of their own, once nothing
-# else is running, so load cannot skew a real-time wait.
+# Serial cases: alone, one at a time, sharing one Chrome started for them, once
+# nothing else is running, so load cannot skew a real-time wait.
 for i in "${!NAMES[@]}"; do
     [ "${SERIAL[$i]}" = 1 ] || continue
     run_case "$i" "" serial
@@ -867,7 +883,10 @@ FINISHED=1
 
 echo
 cat "$OUT_DIR/summary.txt"
-# With KIT_FAILED_CASES_LINE=1 the last line is the verdict, for a parent
-# script or CI to read.
-if [ "$KIT_FAILED_CASES_LINE" = 1 ] && [ "$FAIL" = 1 ]; then echo "FAIL  cases: ${FAILED_NAMES[*]}"; fi
+# With KIT_FAILED_CASES_LINE=1 a failed run's last line is the verdict, which a
+# parent script (kanban's tests/all.sh reads it with tail -n 1) turns into its
+# own verdict line.
+if [ "$KIT_FAILED_CASES_LINE" = 1 ] && [ $(( FAIL || CACHE_FAIL )) = 1 ]; then
+    echo "FAIL  cases: ${FAILED_NAMES[*]:-(guardrail check failed)}"
+fi
 exit $(( FAIL || CACHE_FAIL ))
