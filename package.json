@@ -1,17 +1,22 @@
 {
   "name": "web-test-kit",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Shared test runner, machine-wide test lock and helpers for Josh's web apps",
   "license": "MIT",
   "files": [
     "run.sh",
     "lib/",
+    "check-shellcheck.sh",
+    "check-precompile.js",
     "cache-bust.sh"
   ],
   "scripts": {
-    "test": "bash check-runner.sh"
+    "test": "bash check-runner.sh && bash check-helpers.sh"
   },
   "dependencies": {
     "puppeteer-core": "^22.0.0"
+  },
+  "devDependencies": {
+    "@babel/standalone": "^7"
   }
 }

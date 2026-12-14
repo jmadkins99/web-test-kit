@@ -91,6 +91,10 @@ KIT_PRECOMPILE_SCRIPT=lib/precompile.js
 KIT_GUARDRAILS=("bash ./check-cache-bust.sh" "bash ./check-no-sync-waits.sh")
 ```
 
+An app that uses the JSX precompile (`lib/precompile.js`, `check-precompile.js`)
+must install `@babel/standalone` itself: the kit lists it only as a
+devDependency, so installing the kit does not bring it.
+
 Other settings, all environment variables: `TEST_CASE_TIMEOUT` (seconds per
 case, default 120), `TEST_LOCK_POLL`, and `TEST_CASES_DIR`, `TEST_OUT_DIR`,
 `TEST_LOCK_FILE`, `TEST_LOCK_TMP` and `TEST_SLOT_CHROME`, which only the
@@ -171,7 +175,7 @@ waiter can start a second suite alongside it.
 
 ## The runner self-test
 
-`bash check-runner.sh` (or `npm test`) runs `run.sh` as a whole process against
+`bash check-runner.sh` runs `run.sh` as a whole process against
 made-up cases and checks exit codes, the printed summary and the last-run
 folder: pass, fail and flaky cases, several filters, `TEST_CASES`, shards, the
 settings checks, dependency install, the whole lock convention (waiting,
@@ -180,7 +184,8 @@ Chrome per slot with separate storage per case, a crashed Chrome being
 replaced, a made-up app folder with a config file, and each optional runner
 feature on and off. It needs Chrome and
 `puppeteer-core` (`npm install` first). It never touches the real lock or the
-real `.last-run/`. CI runs it on every push.
+real `.last-run/`. CI runs it on every push. `npm test` runs it and then
+`check-helpers.sh`, which runs the helpers' own cases the same way.
 
 ## The cache-bust check
 
