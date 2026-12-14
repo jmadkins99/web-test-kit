@@ -3,13 +3,13 @@
 # script under it at
 # warning severity: errors and warnings fail, info and style notes don't. A
 # finding is fixed, or silenced on its own line with a disable directive
-# comment that says why. CI's guardrails job runs it, where the linter is
+# comment that says why. an app's CI guardrails job can run it, where the linter is
 # preinstalled on ubuntu-latest. Where it is missing (a dev PC) the check
 # prints a skip line and passes.
 set -u
 
 if ! command -v shellcheck >/dev/null 2>&1; then
-    echo "shellcheck: not installed here, skipping (CI's guardrails job runs it)"
+    echo "shellcheck: not installed here, skipping (an app's CI runs it)"
     exit 0
 fi
 

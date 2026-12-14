@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Self-test of the kit's browser, server, assert, clock, precompile and
 # shellcheck helpers: runs the cases in selftest-helper-cases/ through the
-# runner (one slot Chrome) against the made-up pages in selftest-lib/, and
+# runner (two slots, each with its own slot Chrome) against the made-up pages in selftest-lib/, and
 # passes only if every case does. Needs Chrome and the kit's dependencies
 # (npm install first). Run with `bash check-helpers.sh`; CI runs it on every push.
 set -u

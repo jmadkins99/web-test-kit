@@ -33,8 +33,14 @@ function get(url, rawPath) {
     assert.eq((await get(srv.url, '/js/config.js')).body, 'const DEMO_FLAG = true;\nconst OTHER = 1;\n', 'overrides the named flag only');
     await srv.stop();
 
-    srv = await start({ root: ROOT, flags: { OTHER: 2 }, flagsFile: '/js/utils.js' });
+    srv = await start({ root: ROOT, flags: { OTHER: 2 }, flagsFile: '/js/flags.js' });
     assert.eq((await get(srv.url, '/js/config.js')).body, 'const DEMO_FLAG = false;\nconst OTHER = 1;\n', 'leaves the default file alone when the app names another');
+    assert.eq((await get(srv.url, '/js/flags.js')).body, 'const OTHER = 2;\n', 'overrides the flag in the file the app names');
+    await srv.stop();
+
+    // A relative root works like an absolute one.
+    srv = await start({ root: path.relative(process.cwd(), ROOT) });
+    assert.eq((await get(srv.url, '/js/config.js')).status, 200, 'serves assets from a relative root');
     await srv.stop();
 
     // A flag that is not in the file throws inside the request handler, which
