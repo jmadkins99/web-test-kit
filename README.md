@@ -239,6 +239,46 @@ module exports `{ seed?, screens: [{ name, run?(page, h) }] }`, or a function
 returning it. Screens run in order on one page per size, so a step builds on
 the last.
 
+## The shared CI workflow
+
+`.github/workflows/app-tests.yml` is the CI every app calls, pinned to the same
+tag as the package. It runs the shard matrix (`bash run.sh` in `tests/` with
+`TEST_SHARD=i/n`), the optional cache-bust check, the app's extra jobs and a
+`test` gate, all in parallel; only the gate waits. The gate fails unless every
+job succeeded. It accepts a skip only for a job the inputs turned off, and for
+every job on the merge push to main (the branch was tested before its PR
+merged). An app calls it as a job named `kit`, so the one check its ruleset
+requires is **`kit / test`**:
+
+```yaml
+jobs:
+  kit:
+    uses: jmadkins99/web-test-kit/.github/workflows/app-tests.yml@v0.5.0
+    with:
+      shards: '[1,2,3,4]'
+      java: true
+      extra-jobs: '[{"name":"lint","run":"bash tests/lint.sh"}]'
+  build:
+    needs: kit
+    if: ${{ !cancelled() && needs.kit.result == 'success' && github.ref == 'refs/heads/main' }}
+    # the app's own build and deploy
+```
+
+The app's workflow keeps its own `on:`, `concurrency` and deploy jobs.
+
+| Input | Default | Meaning |
+| --- | --- | --- |
+| `shards` | `[1,2,3,4]` | JSON list, one shard job each; `n` in `TEST_SHARD=i/n` is its length |
+| `java` | `false` | Install Java 21 in each shard (Firebase emulators) |
+| `case-timeout` | empty | `TEST_CASE_TIMEOUT` for each shard; empty keeps the runner default |
+| `cache-bust` | `true` | Run `cache-bust.sh` (full history; `tests/package.json` must install the kit) |
+| `skip-suite` | `false` | Shards and extra jobs only echo and pass, for a docs-only push |
+| `extra-jobs` | `[]` | JSON list of `{"name", "run", "java"?}`; each runs `run` with bash from the repo root after a full checkout and Node 24 (and Java 21 when `java` is true) |
+| `app-dir` | `.` | Folder holding the app and its `tests/`; only the kit's own fixture sets it |
+
+The kit's CI calls it on `fixture-app/` (`app-tests-fixture.yml`), including
+with no extras and with `skip-suite`.
+
 ## Releasing
 
 Change the kit on a branch and, in the same PR, set `version` in the kit's
