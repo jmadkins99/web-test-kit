@@ -1,0 +1,18 @@
+name: app-tests-fixture
+
+# Calls the shared workflow on the fixture app, as an app would, so the kit's
+# CI exercises app-tests.yml itself.
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  kit:
+    uses: ./.github/workflows/app-tests.yml
+    with:
+      app-dir: fixture-app
+      shards: '[1,2,3]'
+      extra-jobs: '[{"name":"extra echo","run":"echo extra ok"}]'

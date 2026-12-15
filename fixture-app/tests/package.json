@@ -1,0 +1,7 @@
+{
+  "name": "fixture-app-tests",
+  "private": true,
+  "dependencies": {
+    "web-test-kit": "file:../.."
+  }
+}

@@ -1,0 +1,161 @@
+# The shared CI for the apps: the round-robin shard matrix, an optional
+# cache-bust check, the app's extra jobs and the `test` gate. An app calls it
+# as a job named `kit`, so the one check its ruleset requires is `kit / test`:
+#
+#   jobs:
+#     kit:
+#       uses: jmadkins99/web-test-kit/.github/workflows/app-tests.yml@v0.5.0
+#
+# Shards, cache-bust and extra jobs run in parallel; only the gate waits.
+# All of them are skipped on the merge push to main (the PR's branch was
+# tested already) and the gate accepts exactly that skip.
+name: app-tests
+
+on:
+  workflow_call:
+    inputs:
+      shards:
+        description: 'JSON list of shard numbers, one job each, e.g. [1,2,3,4]'
+        type: string
+        default: '[1,2,3,4]'
+      java:
+        description: 'Install Java 21 in each shard (Firebase emulators)'
+        type: boolean
+        default: false
+      case-timeout:
+        description: 'TEST_CASE_TIMEOUT in seconds for each shard; empty keeps the runner default'
+        type: string
+        default: ''
+      cache-bust:
+        description: 'Run the kit cache-bust check (needs tests/package.json to install the kit)'
+        type: boolean
+        default: true
+      skip-suite:
+        description: 'Shards and extra jobs only echo and pass (a docs-only push)'
+        type: boolean
+        default: false
+      extra-jobs:
+        description: 'JSON list of {"name", "run", "java"?}: bash commands run from app-dir after checkout and Node 24'
+        type: string
+        default: '[]'
+      app-dir:
+        description: 'Folder holding the app and its tests/ folder, relative to the repo root'
+        type: string
+        default: '.'
+
+permissions:
+  contents: read
+
+jobs:
+  shard:
+    name: shard ${{ matrix.shard }}
+    if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+    strategy:
+      fail-fast: false # let every slice finish, so one run shows every failure
+      matrix:
+        shard: ${{ fromJSON(inputs.shards) }}
+    runs-on: ubuntu-latest # ships Google Chrome at /usr/bin/google-chrome
+    timeout-minutes: 20 # a hung Chrome would otherwise burn the 6-hour default
+    steps:
+      - if: ${{ inputs.skip-suite }}
+        run: echo "Skipping the suite (skip-suite)."
+      - if: ${{ !inputs.skip-suite }}
+        uses: actions/checkout@v5
+      - if: ${{ !inputs.skip-suite }}
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - if: ${{ !inputs.skip-suite && inputs.java }}
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Run tests
+        if: ${{ !inputs.skip-suite }}
+        working-directory: ${{ inputs.app-dir }}/tests
+        env:
+          TEST_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
+          CASE_TIMEOUT: ${{ inputs.case-timeout }}
+        run: |
+          if [ -n "$CASE_TIMEOUT" ]; then export TEST_CASE_TIMEOUT="$CASE_TIMEOUT"; fi
+          bash run.sh
+
+  # The merge-base with origin/main needs the whole history.
+  cache-bust:
+    name: "?v= bump"
+    if: ${{ inputs.cache-bust && !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Install test dependencies
+        working-directory: ${{ inputs.app-dir }}/tests
+        run: npm install --silent --no-audit --no-fund
+      - working-directory: ${{ inputs.app-dir }}/tests
+        run: bash node_modules/web-test-kit/cache-bust.sh
+
+  extra:
+    name: ${{ matrix.job.name }}
+    if: ${{ inputs.extra-jobs != '[]' && !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+    strategy:
+      fail-fast: false
+      matrix:
+        job: ${{ fromJSON(inputs.extra-jobs) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - if: ${{ inputs.skip-suite }}
+        run: echo "Skipping ${{ matrix.job.name }} (skip-suite)."
+      - if: ${{ !inputs.skip-suite }}
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - if: ${{ !inputs.skip-suite }}
+        uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - if: ${{ !inputs.skip-suite && matrix.job.java }}
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - if: ${{ !inputs.skip-suite }}
+        working-directory: ${{ inputs.app-dir }}
+        env:
+          EXTRA_RUN: ${{ matrix.job.run }}
+        run: bash -c "$EXTRA_RUN"
+
+  # The one check an app's ruleset requires (`kit / test`), so the shard count
+  # can change without touching the ruleset. `always()` because a job skipped
+  # after a failure would count as passing; this one has to fail instead.
+  # Skips are accepted only for a job the inputs turned off, and for every job
+  # on the merge push to main.
+  test:
+    needs: [shard, cache-bust, extra]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          MERGE_PUSH: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+          SHARD: ${{ needs.shard.result }}
+          CACHE_BUST: ${{ needs.cache-bust.result }}
+          EXTRA: ${{ needs.extra.result }}
+          CACHE_BUST_ON: ${{ inputs.cache-bust }}
+          EXTRA_ON: ${{ inputs.extra-jobs != '[]' }}
+        run: |
+          ok() { # result, whether the job was asked for
+            [ "$1" = success ] && return 0
+            [ "$1" = skipped ] && { [ "$MERGE_PUSH" = true ] || [ "$2" != true ]; } && return 0
+            return 1
+          }
+          status=0
+          ok "$SHARD" true || status=1
+          ok "$CACHE_BUST" "$CACHE_BUST_ON" || status=1
+          ok "$EXTRA" "$EXTRA_ON" || status=1
+          echo "shard=$SHARD cache-bust=$CACHE_BUST extra=$EXTRA merge_push=$MERGE_PUSH"
+          exit $status
