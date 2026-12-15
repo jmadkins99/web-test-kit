@@ -15,4 +15,4 @@ jobs:
     with:
       app-dir: fixture-app
       shards: '[1,2,3]'
-      extra-jobs: '[{"name":"extra echo","run":"echo extra ok"}]'
+      extra-jobs: '[{"name":"extra echo","run":"echo extra bad; exit 1"}]'
