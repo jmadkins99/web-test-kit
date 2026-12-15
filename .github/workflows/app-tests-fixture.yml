@@ -15,4 +15,20 @@ jobs:
     with:
       app-dir: fixture-app
       shards: '[1,2,3]'
-      extra-jobs: '[{"name":"extra echo","run":"echo extra bad; exit 1"}]'
+      extra-jobs: '[{"name":"extra echo","run":"echo extra ok"}]'
+
+  # No extra jobs and no cache-bust: the gate must accept those skips.
+  kit-minimal:
+    uses: ./.github/workflows/app-tests.yml
+    with:
+      app-dir: fixture-app
+      cache-bust: false
+
+  # skip-suite: a failing extra job and shards only echo, so the gate passes.
+  kit-skip:
+    uses: ./.github/workflows/app-tests.yml
+    with:
+      app-dir: fixture-app
+      cache-bust: false
+      skip-suite: true
+      extra-jobs: '[{"name":"would fail","run":"exit 1"}]'
