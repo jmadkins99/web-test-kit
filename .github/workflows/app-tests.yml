@@ -7,8 +7,9 @@
 #       uses: jmadkins99/web-test-kit/.github/workflows/app-tests.yml@v0.5.0
 #
 # Shards, cache-bust and extra jobs run in parallel; only the gate waits.
-# All of them are skipped on the merge push to main (the PR's branch was
-# tested already) and the gate accepts exactly that skip.
+# All of them are skipped on every push to main (the PR's branch was tested
+# already). The gate accepts those skips, and a skip of any job the inputs
+# turned off.
 name: app-tests
 
 on:
@@ -128,7 +129,7 @@ jobs:
         working-directory: ${{ inputs.app-dir }}
         env:
           EXTRA_RUN: ${{ matrix.job.run }}
-        run: bash -c "$EXTRA_RUN"
+        run: bash -eo pipefail -c "$EXTRA_RUN"
 
   # The one check an app's ruleset requires (`kit / test`), so the shard count
   # can change without touching the ruleset. `always()` because a job skipped
