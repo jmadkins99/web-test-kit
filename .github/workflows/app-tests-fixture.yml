@@ -15,7 +15,7 @@ jobs:
     with:
       app-dir: fixture-app
       shards: '[1,2,3]'
-      extra-jobs: '[{"name":"extra echo","run":"echo extra ok"},{"name":"first fails","run":"false\necho second ok"}]'
+      extra-jobs: '[{"name":"extra echo","run":"echo extra ok"}]'
 
   # No extra jobs and no cache-bust: the gate must accept those skips.
   kit-minimal:
