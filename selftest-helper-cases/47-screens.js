@@ -46,10 +46,10 @@ async function run(moduleSource) {
         'a phone-only screen is shot at phone size only, and the numbers keep each screen\'s place');
     assert.eq(ok.widths.join(' '), '390', 'a phone-only screen\'s run runs at phone size only');
 
-    for (const sizes of [`['tablet']`, `['constructor']`, `[['phone']]`, `''`]) {
-        const bad = await run(`{ screens: [{ name: 'x', sizes: ${sizes} }] }`);
+    for (const sizesSource of [`['tablet']`, `['constructor']`, `[['phone']]`, `''`]) {
+        const bad = await run(`{ screens: [{ name: 'x', sizes: ${sizesSource} }] }`);
         assert.ok(bad.error && /screen x: sizes must be an array of phone, desktop/.test(bad.error.message),
-            `sizes ${sizes} is refused: ` + (bad.error && bad.error.message));
+            `sizes ${sizesSource} is refused: ` + (bad.error && bad.error.message));
         assert.eq(bad.files.length, 0, 'a refused module writes no shots');
     }
     console.log('screens core honours per-screen sizes');
