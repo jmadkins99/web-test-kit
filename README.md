@@ -219,7 +219,8 @@ without a bump, uncommitted and untracked changes, an `N` that does not beat
 ## The screenshot tool
 
 `lib/screens.js` is the core: it walks a list of screens and writes a phone
-(390x844, DPR 2) and a desktop (1280x900) PNG of each, `NN-<name>-<size>.png`,
+(390x844, DPR 2) and a desktop (1280x900) PNG of each (or only at the sizes a
+screen names), `NN-<name>-<size>.png`,
 printing every path, and stops the server and Chrome even when a screen
 fails. It knows nothing about an app's state. The app keeps a thin
 `tests/tools/screens.js` that calls `require('web-test-kit/lib/screens').main(app)`
