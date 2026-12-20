@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Self-test of the kit's browser, server, assert, clock, precompile and
+# Self-test of the kit's browser, server, assert, clock, precompile, screens and
 # shellcheck helpers: runs the cases in selftest-helper-cases/ through the
 # runner (two slots, each with its own slot Chrome) against the made-up pages in selftest-lib/, and
 # passes only if every case does. Needs Chrome and the kit's dependencies
