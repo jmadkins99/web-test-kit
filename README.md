@@ -235,9 +235,11 @@ with its hook:
 | `helpers` | Optional object, handed to a screens module that is a function (with `pause`) and to each screen's `run(page, h)` beside the kit's `pause`, `clickText(page, selector, text)` and `reload()`. |
 
 Run: `node tests/tools/screens.js <out-dir> <screens-module>`. The screens
-module exports `{ seed?, screens: [{ name, run?(page, h) }] }`, or a function
-returning it. Screens run in order on one page per size, so a step builds on
-the last.
+module exports `{ seed?, screens: [{ name, sizes?, run?(page, h) }] }`, or a
+function returning it. Screens run in order on one page per size, so a step
+builds on the last. A screen's `sizes` (such as `['phone']`) limits it to those
+sizes: at any other size it is skipped, `run` and all, and its number is kept,
+so a file's `NN` is the screen's place in the list at every size.
 
 ## The shared CI workflow
 
