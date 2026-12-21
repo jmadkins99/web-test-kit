@@ -219,7 +219,7 @@ without a bump, uncommitted and untracked changes, an `N` that does not beat
 ## The screenshot tool
 
 `lib/screens.js` is the core: it walks a list of screens and writes a phone
-(390x844, DPR 2) and a desktop (1280x900) PNG of each (or only at the sizes a
+(390x844, DPR 2, emulating a touch device, so `(pointer: coarse)` matches) and a desktop (1280x900) PNG of each (or only at the sizes a
 screen names), `NN-<name>-<size>.png`,
 printing every path, and stops the server and Chrome even when a screen
 fails. It knows nothing about an app's state. The app keeps a thin
