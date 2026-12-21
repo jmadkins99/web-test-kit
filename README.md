@@ -23,6 +23,7 @@ and bump the pin in the app.
 | `lib/chrome.js` | `findChrome()` and `launchChrome(userDataDir, timeZone)`, the launcher the runner's slot Chromes use and that an app's cases can share. |
 | `check-runner.sh` | The runner self-test, with `selftest-cases/` and `selftest-chrome-cases/`. CI runs it on every push. |
 | `cache-bust.sh` | The uniform `?v=` cache-bust check. Self-test: `check-cache-bust.sh`, run by CI on every push. |
+| `stamp.sh` | The deploy-time `?v=<commit SHA>` stamp, run by an app's Pages build job. Self-test: `check-stamp.sh`, run by CI on every push. |
 | `docs-only.sh` | Prints `true` when a branch only modified existing docs files, for the shared workflow. Self-test: `check-docs-only.sh`, run by CI on every push. |
 | `lib/screens.js` | The core of the screenshot tool; the app supplies the hook. |
 
@@ -217,6 +218,58 @@ check against one scenario each (differing `N`, a missing `N`, a change
 without a bump, uncommitted and untracked changes, an `N` that does not beat
 `origin/main`'s, the skips for `main`, no `origin/main` and no `index.html` on it yet, a configured folder). CI runs it on every push.
 
+## The deploy-time stamp
+
+`stamp.sh` replaces hand-bumped `?v=N` numbers. An app's Pages build job runs
+it on the checked-out site just before it packs the site for upload. It
+rewrites every local `<script src>` and `<link rel=stylesheet>` in
+`index.html` to carry `?v=<commit SHA>`, so a browser that loads a newly
+deployed `index.html` always fetches that deploy's scripts and stylesheets,
+never copies cached from an earlier deploy (GitHub Pages serves every file
+with `Cache-Control: max-age=600`). An old `?v=N` is replaced, so an app can
+adopt the stamp before it strips its numbers; other query parameters and the
+fragment are kept, and external URLs (`https:`, `data:`, `//host`) are left
+alone. The repo's own `index.html` can then load its assets with plain URLs,
+and parallel branches never conflict over `?v=` lines.
+
+After the rewrite it reads `index.html` again, more loosely (unquoted
+attributes too), and fails, naming each asset, when a local script or
+stylesheet is left without the stamp, so a half-stamped deploy never goes
+out. It also fails with no `index.html`, no commit SHA, or no local script or
+stylesheet at all. The SHA is `$GITHUB_SHA`, or `git rev-parse HEAD` in the
+site root.
+
+Run it from the app's tests folder, like `cache-bust.sh`:
+`bash node_modules/web-test-kit/stamp.sh [site root]` (the root defaults to
+the tests folder's parent). In the app's Pages workflow, between the checkout
+and the upload:
+
+```yaml
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Stamp ?v= with the commit SHA
+        working-directory: tests
+        run: |
+          npm install --no-audit --no-fund
+          bash node_modules/web-test-kit/stamp.sh
+          rm -rf node_modules   # keep the kit out of the artifact
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: .
+```
+
+A failing stamp fails the step, so the deploy never runs. The stamp only edits
+the artifact's copy; nothing is committed. `cache-bust.sh` stays in the kit
+until every app has moved to the stamp.
+
+`bash check-stamp.sh` writes small sites in a temp folder and runs the stamp
+on each (local assets stamped, external URLs left alone, an old `?v=N`
+replaced, a second run, icons and inline scripts untouched, an unquoted asset
+the rewrite misses failing by name, no local asset, the `git` fallback and no
+SHA). CI runs it on every push.
+
 ## The screenshot tool
 
 `lib/screens.js` is the core: it walks a list of screens and writes a phone
@@ -258,7 +311,7 @@ requires is **`kit / test`**:
 ```yaml
 jobs:
   kit:
-    uses: jmadkins99/web-test-kit/.github/workflows/app-tests.yml@v0.7.0
+    uses: jmadkins99/web-test-kit/.github/workflows/app-tests.yml@v0.8.0
     with:
       shards: '[1,2,3,4]'
       java: true

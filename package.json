@@ -1,6 +1,6 @@
 {
   "name": "web-test-kit",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "description": "Shared test runner, machine-wide test lock and helpers for Josh's web apps",
   "license": "MIT",
   "files": [
@@ -9,6 +9,7 @@
     "check-shellcheck.sh",
     "check-precompile.js",
     "cache-bust.sh",
+    "stamp.sh",
     "docs-only.sh"
   ],
   "scripts": {
