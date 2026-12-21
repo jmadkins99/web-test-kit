@@ -4,12 +4,16 @@
 #
 #   jobs:
 #     kit:
-#       uses: jmadkins99/web-test-kit/.github/workflows/app-tests.yml@v0.5.0
+#       uses: jmadkins99/web-test-kit/.github/workflows/app-tests.yml@v0.7.0
 #
-# Shards, cache-bust and extra jobs run in parallel; only the gate waits.
+# Shards and extra jobs wait for the `changes` job when it runs; cache-bust
+# runs in parallel with it, and the gate waits for them all.
 # All of them are skipped on every push to main (the PR's branch was tested
 # already). The gate accepts those skips, and a skip of any job the inputs
-# turned off.
+# turned off. A docs-only push (every changed file is a modified file matching
+# `docs-paths`, found by the `changes` job) or `skip-suite` makes the shards
+# and extra jobs only echo and pass, so the gate still reports success. A docs-only push does not
+# skip cache-bust.
 name: app-tests
 
 on:
@@ -35,6 +39,10 @@ on:
         description: 'Shards and extra jobs only echo and pass (a docs-only push)'
         type: boolean
         default: false
+      docs-paths:
+        description: 'Whitespace-separated patterns for files that count as docs, from the repo root (* also matches /); a push that only modifies existing files matching these skips the suite (an added, deleted or renamed file runs it). Empty turns the detection off'
+        type: string
+        default: '*.md docs/*'
       extra-jobs:
         description: 'JSON list of {"name", "run", "java"?}: bash commands run from app-dir after checkout and Node 24'
         type: string
@@ -48,31 +56,68 @@ permissions:
   contents: read
 
 jobs:
+  # Whether the push changes only docs. The merge-base diff needs the whole
+  # history. Fails closed: any failure here prints false, so the suite runs.
+  # Skipped on a manual run, with empty docs-paths or skip-suite, and on the
+  # merge push. Outside the merge push, the shards and extra jobs then still
+  # run (or echo, for skip-suite) because they do not need its output.
+  changes:
+    if: ${{ inputs.docs-paths != '' && !inputs.skip-suite && github.event_name != 'workflow_dispatch' && !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      docs_only: ${{ steps.docs.outputs.docs_only }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Is the push docs-only?
+        id: docs
+        env:
+          APP_DIR: ${{ inputs.app-dir }}
+          DOCS_PATHS: ${{ inputs.docs-paths }}
+        run: |
+          docs_only=false
+          if [ -n "$DOCS_PATHS" ] && (cd "$APP_DIR/tests" && npm install --silent --no-audit --no-fund); then
+            docs_only=$(bash "$APP_DIR/tests/node_modules/web-test-kit/docs-only.sh" "$DOCS_PATHS" . || echo false)
+          fi
+          [ "$docs_only" = true ] || docs_only=false
+          echo "docs_only=$docs_only" >> "$GITHUB_OUTPUT"
+          echo "docs-only: $docs_only"
+
   shard:
     name: shard ${{ matrix.shard }}
-    if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+    needs: changes
+    # !cancelled() keeps the job running when `changes` is skipped (it has no
+    # output then) or failed (the suite then runs).
+    if: ${{ !cancelled() && !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
     strategy:
       fail-fast: false # let every slice finish, so one run shows every failure
       matrix:
         shard: ${{ fromJSON(inputs.shards) }}
     runs-on: ubuntu-latest # ships Google Chrome at /usr/bin/google-chrome
     timeout-minutes: 20 # a hung Chrome would otherwise burn the 6-hour default
+    env:
+      SKIP: ${{ inputs.skip-suite || needs.changes.outputs.docs_only == 'true' }}
     steps:
-      - if: ${{ inputs.skip-suite }}
-        run: echo "Skipping the suite (skip-suite)."
-      - if: ${{ !inputs.skip-suite }}
+      - if: ${{ env.SKIP == 'true' }}
+        run: echo "Skipping the suite (skip-suite or a docs-only push)."
+      - if: ${{ env.SKIP != 'true' }}
         uses: actions/checkout@v5
-      - if: ${{ !inputs.skip-suite }}
+      - if: ${{ env.SKIP != 'true' }}
         uses: actions/setup-node@v5
         with:
           node-version: 24
-      - if: ${{ !inputs.skip-suite && inputs.java }}
+      - if: ${{ env.SKIP != 'true' && inputs.java }}
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 21
       - name: Run tests
-        if: ${{ !inputs.skip-suite }}
+        if: ${{ env.SKIP != 'true' }}
         working-directory: ${{ inputs.app-dir }}/tests
         env:
           TEST_SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
@@ -102,30 +147,33 @@ jobs:
 
   extra:
     name: ${{ matrix.job.name }}
-    if: ${{ inputs.extra-jobs != '[]' && !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+    needs: changes
+    if: ${{ !cancelled() && inputs.extra-jobs != '[]' && !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
     strategy:
       fail-fast: false
       matrix:
         job: ${{ fromJSON(inputs.extra-jobs) }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      SKIP: ${{ inputs.skip-suite || needs.changes.outputs.docs_only == 'true' }}
     steps:
-      - if: ${{ inputs.skip-suite }}
-        run: echo "Skipping ${{ matrix.job.name }} (skip-suite)."
-      - if: ${{ !inputs.skip-suite }}
+      - if: ${{ env.SKIP == 'true' }}
+        run: echo "Skipping ${{ matrix.job.name }} (skip-suite or a docs-only push)."
+      - if: ${{ env.SKIP != 'true' }}
         uses: actions/checkout@v5
         with:
           fetch-depth: 0
-      - if: ${{ !inputs.skip-suite }}
+      - if: ${{ env.SKIP != 'true' }}
         uses: actions/setup-node@v5
         with:
           node-version: 24
-      - if: ${{ !inputs.skip-suite && matrix.job.java }}
+      - if: ${{ env.SKIP != 'true' && matrix.job.java }}
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 21
-      - if: ${{ !inputs.skip-suite }}
+      - if: ${{ env.SKIP != 'true' }}
         working-directory: ${{ inputs.app-dir }}
         env:
           EXTRA_RUN: ${{ matrix.job.run }}

@@ -1,0 +1,17 @@
+name: docs-only-self-test
+
+# The docs-only detection's self-test on every push, to any branch.
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  docs-only-self-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - run: bash check-docs-only.sh
