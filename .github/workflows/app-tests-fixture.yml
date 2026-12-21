@@ -53,3 +53,13 @@ jobs:
       shards: '[1]'
       docs-paths: 'fixture-app/index.html *.md'
       extra-jobs: '[{"name":"custom extra echo","run":"echo extra ok"}]'
+
+  # A Java extra job that downloads the Firestore emulator, to show the
+  # emulator cache: the second run hits, a new pinned version misses.
+  kit-java:
+    uses: ./.github/workflows/app-tests.yml
+    with:
+      app-dir: fixture-app
+      cache-bust: false
+      shards: '[1]'
+      extra-jobs: '[{"name":"emulator download","java":true,"run":"npx -y firebase-tools@15.36.0 setup:emulators:firestore"}]'
