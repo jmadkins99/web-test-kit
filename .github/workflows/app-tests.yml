@@ -56,8 +56,11 @@ permissions:
 jobs:
   # Whether the push changes only docs. The merge-base diff needs the whole
   # history. Fails closed: any failure here prints false, so the suite runs.
+  # Skipped on a manual run, with empty docs-paths or skip-suite, and on the
+  # merge push; the shards and extra jobs then still run (or echo, for
+  # skip-suite) because they do not need its output.
   changes:
-    if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+    if: ${{ inputs.docs-paths != '' && !inputs.skip-suite && github.event_name != 'workflow_dispatch' && !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -86,8 +89,8 @@ jobs:
   shard:
     name: shard ${{ matrix.shard }}
     needs: changes
-    # !cancelled() keeps the job running when `changes` is skipped (merge push,
-    # which `if` skips anyway) or failed (the suite then runs).
+    # !cancelled() keeps the job running when `changes` is skipped (it has no
+    # output then) or failed (the suite then runs).
     if: ${{ !cancelled() && !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
     strategy:
       fail-fast: false # let every slice finish, so one run shows every failure
