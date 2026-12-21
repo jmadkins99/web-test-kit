@@ -4,14 +4,16 @@
 #
 #   jobs:
 #     kit:
-#       uses: jmadkins99/web-test-kit/.github/workflows/app-tests.yml@v0.5.0
+#       uses: jmadkins99/web-test-kit/.github/workflows/app-tests.yml@v0.7.0
 #
-# Shards, cache-bust and extra jobs run in parallel; only the gate waits.
+# Shards and extra jobs wait for the `changes` job when it runs; cache-bust
+# runs in parallel with it, and the gate waits for them all.
 # All of them are skipped on every push to main (the PR's branch was tested
 # already). The gate accepts those skips, and a skip of any job the inputs
 # turned off. A docs-only push (every changed file matches `docs-paths`, found
 # by the `changes` job) or `skip-suite` makes the shards and extra jobs only
-# echo and pass, so the gate still reports success. Cache-bust never skips.
+# echo and pass, so the gate still reports success. A docs-only push does not
+# skip cache-bust.
 name: app-tests
 
 on:
