@@ -6,8 +6,6 @@
 #     kit:
 #       uses: jmadkins99/web-test-kit/.github/workflows/app-tests.yml@v0.5.0
 #
-# A job with Java also caches the Firebase emulator download (see README).
-#
 # Shards, cache-bust and extra jobs run in parallel; only the gate waits.
 # All of them are skipped on every push to main (the PR's branch was tested
 # already). The gate accepts those skips, and a skip of any job the inputs
@@ -113,22 +111,6 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - name: Find the firebase-tools version
-        id: firebase
-        if: ${{ env.SKIP != 'true' && inputs.java }}
-        working-directory: ${{ inputs.app-dir }}
-        env:
-          EXTRA_JOBS: ${{ inputs.extra-jobs }}
-        run: |
-          # Every firebase-tools@x.y.z the app's files or extra jobs pin
-          versions=$( (grep -rhoE --exclude-dir=node_modules --exclude-dir=.git 'firebase-tools@[0-9][0-9.]*' . ; printf '%s' "$EXTRA_JOBS" | grep -oE 'firebase-tools@[0-9][0-9.]*') | sort -u | tr '\n' ' ' || true)
-          echo "versions=${versions:-none}" >> "$GITHUB_OUTPUT"
-          echo "firebase-tools: ${versions:-none}"
-      - if: ${{ env.SKIP != 'true' && inputs.java }}
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/firebase/emulators
-          key: firebase-emulators-${{ runner.os }}-${{ steps.firebase.outputs.versions }}
       - name: Run tests
         if: ${{ env.SKIP != 'true' }}
         working-directory: ${{ inputs.app-dir }}/tests
@@ -186,22 +168,6 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - name: Find the firebase-tools version
-        id: firebase
-        if: ${{ env.SKIP != 'true' && matrix.job.java }}
-        working-directory: ${{ inputs.app-dir }}
-        env:
-          EXTRA_JOBS: ${{ inputs.extra-jobs }}
-        run: |
-          # Every firebase-tools@x.y.z the app's files or extra jobs pin
-          versions=$( (grep -rhoE --exclude-dir=node_modules --exclude-dir=.git 'firebase-tools@[0-9][0-9.]*' . ; printf '%s' "$EXTRA_JOBS" | grep -oE 'firebase-tools@[0-9][0-9.]*') | sort -u | tr '\n' ' ' || true)
-          echo "versions=${versions:-none}" >> "$GITHUB_OUTPUT"
-          echo "firebase-tools: ${versions:-none}"
-      - if: ${{ env.SKIP != 'true' && matrix.job.java }}
-        uses: actions/cache@v4
-        with:
-          path: ~/.cache/firebase/emulators
-          key: firebase-emulators-${{ runner.os }}-${{ steps.firebase.outputs.versions }}
       - if: ${{ env.SKIP != 'true' }}
         working-directory: ${{ inputs.app-dir }}
         env:
