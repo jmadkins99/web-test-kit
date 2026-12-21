@@ -32,3 +32,24 @@ jobs:
       cache-bust: false
       skip-suite: true
       extra-jobs: '[{"name":"would fail","run":"exit 1"}]'
+
+  # docs-paths empty: the detection is off, so even a docs-only push runs the
+  # suite for real (the default `kit` job above skips it on such a push).
+  kit-docs-off:
+    uses: ./.github/workflows/app-tests.yml
+    with:
+      app-dir: fixture-app
+      cache-bust: false
+      shards: '[1]'
+      docs-paths: ''
+
+  # The app's own docs paths: a push changing only fixture-app/index.html is
+  # docs-only here, and a push changing anything else is not.
+  kit-docs-custom:
+    uses: ./.github/workflows/app-tests.yml
+    with:
+      app-dir: fixture-app
+      cache-bust: false
+      shards: '[1]'
+      docs-paths: 'fixture-app/index.html *.md'
+      extra-jobs: '[{"name":"custom extra echo","run":"echo extra ok"}]'

@@ -23,6 +23,7 @@ and bump the pin in the app.
 | `lib/chrome.js` | `findChrome()` and `launchChrome(userDataDir, timeZone)`, the launcher the runner's slot Chromes use and that an app's cases can share. |
 | `check-runner.sh` | The runner self-test, with `selftest-cases/` and `selftest-chrome-cases/`. CI runs it on every push. |
 | `cache-bust.sh` | The uniform `?v=` cache-bust check. Self-test: `check-cache-bust.sh`, run by CI on every push. |
+| `docs-only.sh` | Prints `true` when a branch changed only docs, for the shared workflow. Self-test: `check-docs-only.sh`, run by CI on every push. |
 | `lib/screens.js` | The core of the screenshot tool; the app supplies the hook. |
 
 ## Using the runner in an app
@@ -275,12 +276,13 @@ The app's workflow keeps its own `on:`, `concurrency` and deploy jobs.
 | `java` | `false` | Install Java 21 in each shard (Firebase emulators) |
 | `case-timeout` | empty | `TEST_CASE_TIMEOUT` for each shard; empty keeps the runner default |
 | `cache-bust` | `true` | Run `cache-bust.sh` (full history; `tests/package.json` must install the kit) |
-| `skip-suite` | `false` | Shards and extra jobs only echo and pass, for a docs-only push |
+| `skip-suite` | `false` | Shards and extra jobs only echo and pass; forces the skip whatever `docs-paths` finds |
+| `docs-paths` | `*.md docs/*` | Whitespace-separated bash patterns, from the repo root (`*` also matches `/`), for the files that count as docs. The workflow's `changes` job diffs the branch against its merge base with `origin/main`; when every changed file matches, it does what `skip-suite` does, and `kit / test` still passes. Any other file, a failed or empty diff, or an empty `docs-paths` runs everything. Cache-bust never skips. Needs `tests/package.json` to install the kit, as cache-bust does |
 | `extra-jobs` | `[]` | JSON list of `{"name", "run", "java"?}`; each runs `run` with `bash -eo pipefail` from `app-dir` after a full checkout and Node 24 (and Java 21 when `java` is true) |
 | `app-dir` | `.` | Folder holding the app and its `tests/`; only the kit's own fixture sets it |
 
 The kit's CI calls it on `fixture-app/` (`app-tests-fixture.yml`), including
-with no extras and with `skip-suite`.
+with no extras, with `skip-suite` and with `docs-paths` (default, empty and custom).
 
 ## Releasing
 

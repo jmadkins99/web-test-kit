@@ -8,7 +8,8 @@
     "lib/",
     "check-shellcheck.sh",
     "check-precompile.js",
-    "cache-bust.sh"
+    "cache-bust.sh",
+    "docs-only.sh"
   ],
   "scripts": {
     "test": "bash check-runner.sh && bash check-helpers.sh"
