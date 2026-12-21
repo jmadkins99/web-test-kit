@@ -43,8 +43,9 @@ jobs:
       shards: '[1]'
       docs-paths: ''
 
-  # The app's own docs paths: a push changing only fixture-app/index.html is
-  # docs-only here, and a push changing anything else is not.
+  # The app's own docs paths: a push modifying only fixture-app/index.html or
+  # Markdown files is docs-only here, and a push changing anything else is not
+  # (`*.md` is among the patterns, so a docs-only push of Markdown skips too).
   kit-docs-custom:
     uses: ./.github/workflows/app-tests.yml
     with:

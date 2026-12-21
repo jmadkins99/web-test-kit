@@ -35,8 +35,8 @@ expect() {
 fresh md; echo x >> "$REPO/README.md"; g commit -qam doc
 expect true "a changed Markdown file"
 
-fresh docsdir; echo x > "$REPO/docs/sub/a.txt"; echo y > "$REPO/docs/new.png"; g add -A; g commit -qm docs
-expect true "files anywhere under docs/, new ones too"
+fresh docsdir; echo x > "$REPO/docs/sub/a.txt"; g commit -qam docs
+expect true "a modified file anywhere under docs/"
 
 fresh code; echo x >> "$REPO/js/a.js"; g commit -qam code
 expect false "one code file"
@@ -46,6 +46,9 @@ expect false "docs plus one code file"
 
 fresh lookalike; mkdir "$REPO/mydocs"; echo x > "$REPO/mydocs/a.txt"; g add -A; g commit -qm odd
 expect false "a folder that only ends in docs"
+
+fresh addedmd; echo x > "$REPO/LAB.md"; g add -A; g commit -qm lab
+expect false "a new Markdown file"
 
 fresh renamed; g mv js/a.js docs/a.md; g commit -qm move
 expect false "a code file renamed into docs/"

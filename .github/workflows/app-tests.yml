@@ -4,14 +4,16 @@
 #
 #   jobs:
 #     kit:
-#       uses: jmadkins99/web-test-kit/.github/workflows/app-tests.yml@v0.5.0
+#       uses: jmadkins99/web-test-kit/.github/workflows/app-tests.yml@v0.7.0
 #
-# Shards, cache-bust and extra jobs run in parallel; only the gate waits.
+# Shards and extra jobs wait for the `changes` job when it runs; cache-bust
+# runs in parallel with it, and the gate waits for them all.
 # All of them are skipped on every push to main (the PR's branch was tested
 # already). The gate accepts those skips, and a skip of any job the inputs
-# turned off. A docs-only push (every changed file matches `docs-paths`, found
-# by the `changes` job) or `skip-suite` makes the shards and extra jobs only
-# echo and pass, so the gate still reports success. Cache-bust never skips.
+# turned off. A docs-only push (every changed file is a modified file matching
+# `docs-paths`, found by the `changes` job) or `skip-suite` makes the shards
+# and extra jobs only echo and pass, so the gate still reports success. A docs-only push does not
+# skip cache-bust.
 name: app-tests
 
 on:
@@ -38,7 +40,7 @@ on:
         type: boolean
         default: false
       docs-paths:
-        description: 'Whitespace-separated patterns for files that count as docs, from the repo root (* also matches /); a push changing only these skips the suite. Empty turns the detection off'
+        description: 'Whitespace-separated patterns for files that count as docs, from the repo root (* also matches /); a push that only modifies existing files matching these skips the suite (an added, deleted or renamed file runs it). Empty turns the detection off'
         type: string
         default: '*.md docs/*'
       extra-jobs:
@@ -56,8 +58,11 @@ permissions:
 jobs:
   # Whether the push changes only docs. The merge-base diff needs the whole
   # history. Fails closed: any failure here prints false, so the suite runs.
+  # Skipped on a manual run, with empty docs-paths or skip-suite, and on the
+  # merge push. Outside the merge push, the shards and extra jobs then still
+  # run (or echo, for skip-suite) because they do not need its output.
   changes:
-    if: ${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
+    if: ${{ inputs.docs-paths != '' && !inputs.skip-suite && github.event_name != 'workflow_dispatch' && !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
@@ -86,8 +91,8 @@ jobs:
   shard:
     name: shard ${{ matrix.shard }}
     needs: changes
-    # !cancelled() keeps the job running when `changes` is skipped (merge push,
-    # which `if` skips anyway) or failed (the suite then runs).
+    # !cancelled() keeps the job running when `changes` is skipped (it has no
+    # output then) or failed (the suite then runs).
     if: ${{ !cancelled() && !(github.event_name == 'push' && github.ref == 'refs/heads/main') }}
     strategy:
       fail-fast: false # let every slice finish, so one run shows every failure
