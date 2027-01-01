@@ -4,12 +4,14 @@ Shared test tooling for Josh's web apps (gym-tracker, kanban, flashcards,
 public-gym-app): one test runner, the machine-wide test lock and the runner
 self-test, so a fix is made once instead of in four drifting copies.
 
+See it run: [the runner's self-test in CI](https://github.com/jmadkins99/web-test-kit/actions/workflows/self-test.yml).
+
 ## Features
 
 - A runner that runs case files in parallel, one Chrome per job slot, and
   retries failures once.
 - A lock that allows one test run at a time on the machine.
-- A screenshot tool that shoots each screen at phone and desktop sizes.
+- A screenshot tool that shoots an app's screens at phone and desktop sizes.
 - A shared CI workflow with sharded test jobs and one gate check.
 - A cache-bust check and a deploy-time `?v=` stamp.
 

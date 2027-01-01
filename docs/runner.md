@@ -86,5 +86,5 @@ Cases run concurrently. That is safe by construction:
   over. A case run by hand with `node` launches its own Chrome instead. The
   isolation must not be "optimized" away with a shared userDataDir or a shared
   context.
-- No case writes to disk, and none depends on another having run first; every
+- No case writes to files another case uses, and none depends on another having run first; every
   case seeds its own state and tears down in a finally block.
