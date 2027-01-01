@@ -5,6 +5,7 @@
   "license": "MIT",
   "files": [
     "run.sh",
+    "docs/*.md",
     "lib/",
     "check-shellcheck.sh",
     "check-precompile.js",

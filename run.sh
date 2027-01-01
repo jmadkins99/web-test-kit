@@ -4,7 +4,7 @@
 # kit). It installs deps if missing, then runs every test case file in the
 # cases folder, several at a time, and prints PASS/FAIL for each. Exits
 # non-zero on any failure. The app's own settings are in
-# tests/test-kit.config.sh (see the kit's README).
+# tests/test-kit.config.sh (see the kit's docs/runner.md).
 #
 # Cases run CONCURRENTLY. That is safe by construction:
 #
@@ -39,7 +39,7 @@ KIT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 #   KIT_PRECOMPILE_SCRIPT  a script run once per run as `node <script> <dir>`;
 #                          the cases get <dir> in TEST_COMPILED_DIR
 #   KIT_GUARDRAILS         commands (bash -c) run before a full run
-# Features that are off unless the config turns them on (see the kit's README):
+# Features that are off unless the config turns them on (see docs/runner.md):
 #   KIT_SERIAL             1: a case whose first lines hold `// @serial: <why>`
 #                          runs alone, after the parallel batch
 #   KIT_FAILED_CASES_LINE  1: a failed run's last line names the failed cases
@@ -356,7 +356,7 @@ fi
 # kanban's tests/all.sh holds it once for its child runs (KIT_HOLD_LOCK,
 # KIT_LOCK_HELD).
 #
-# THE CONVENTION (also in the kit's README, "The machine-wide test lock"):
+# THE CONVENTION (also in the kit's docs/test-lock.md):
 #   Where:    a DIRECTORY named machine-test-run.lock in the user's temp
 #             folder, found the same way in every session, whatever TMPDIR the
 #             session sets: on Git Bash/Windows $LOCALAPPDATA/Temp (through
