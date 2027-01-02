@@ -26,14 +26,14 @@ See a real run in each app:
 
 ## Design choices
 
-- **Pinned releases:** each app names a release tag, so a change here can't
-  break an app until that app moves to the new tag.
-- **One gate check:** `kit / test` is the only check an app requires before a
-  merge, so the number of shards can change without touching branch rules. It
-  fails if a job it needs was skipped unexpectedly.
-- **A docs-only skip that fails closed:** a branch that only edits existing docs
-  skips the test suite. If the check hits an error, or a file was added, deleted
-  or renamed, the suite runs.
+- Each app pins a release tag, so a change here can't break an app until that
+  app moves to the new tag.
+- `kit / test` is the only check an app requires before a merge, so the number
+  of shards can change without touching branch rules. It fails if a job it needs
+  was skipped unexpectedly.
+- A branch push skips the test suite when the branch only edits existing files
+  that the app counts as docs. This check fails closed: if it hits an error, or
+  a file was added, deleted or renamed, the suite runs.
 
 ## Features
 
